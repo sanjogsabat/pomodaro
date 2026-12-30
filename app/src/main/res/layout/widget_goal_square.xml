@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_card_solid"
+    android:clipToOutline="true">
+
+    <!-- Smoked matte-glass specular rim & subtle accent ambient glow overlay (1.5dp inset) -->
+    <ImageView
+        android:id="@+id/widget_goal_bg_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg_card_stroke" />
+
+    <FrameLayout
+        android:id="@+id/widget_goal_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- Bound Goal Content (COMPACT_SQUARE 2x2) -->
+        <LinearLayout
+            android:id="@+id/widget_goal_content"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/widget_goal_header_tap"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_goal_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/outfit"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="@string/widget_goal_heatmap_title"
+                        android:textColor="#F5F5F7"
+                        android:textFontWeight="500"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_goal_streak_icon"
+                            android:layout_width="11dp"
+                            android:layout_height="11dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_widget_flame"
+                            android:tint="#F07178" />
+
+                        <TextView
+                            android:id="@+id/widget_goal_streak"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="3dp"
+                            android:fontFamily="@font/outfit"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="0d"
+                            android:textColor="#9A9AA2"
+                            android:textFontWeight="400"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Matching 30dp Frosted Squircle Missed (X) Button -->
+                <FrameLayout
+                    android:id="@+id/widget_goal_btn_missed"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:contentDescription="@string/widget_goal_mark_missed">
+
+                    <ImageView
+                        android:id="@+id/widget_goal_btn_missed_bg"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter" />
+
+                    <ImageView
+                        android:id="@+id/widget_goal_btn_missed_icon"
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_widget_close"
+                        android:tint="#B0B0B8" />
+                </FrameLayout>
+
+                <!-- Matching 30dp Frosted Squircle Completed (Shield) Button -->
+                <FrameLayout
+                    android:id="@+id/widget_goal_btn_complete"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
+                    android:contentDescription="@string/widget_goal_mark_completed">
+
+                    <ImageView
+                        android:id="@+id/widget_goal_btn_complete_bg"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter" />
+
+                    <ImageView
+                        android:id="@+id/widget_goal_btn_complete_icon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_widget_shield"
+                        android:tint="#B0B0B8" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <!-- Dynamic Edge-to-Edge 7x7..8 Heatmap Matrix -->
+            <ImageView
+                android:id="@+id/widget_goal_heatmap_image"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:contentDescription="@string/widget_goal_heatmap_matrix_desc"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+
+        <!-- Fallback / Removed State -->
+        <LinearLayout
+            android:id="@+id/widget_goal_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_goal_empty_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/outfit"
+                android:gravity="center"
+                android:text="@string/widget_item_removed_title"
+                android:textColor="#F5F5F7"
+                android:textFontWeight="500"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/widget_goal_empty_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/outfit"
+                android:gravity="center"
+                android:text="@string/widget_item_removed_subtitle"
+                android:textColor="#9A9AA2"
+                android:textFontWeight="400"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

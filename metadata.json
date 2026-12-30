@@ -1,0 +1,6 @@
+{
+  "name": "Minimal Pomodaro",
+  "description": "Minimal Matte Glass Pomodoro Clock with pure AMOLED dark aesthetic, retro split-flap and minimal faces, and ambient sound.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_card_solid"
+    android:clipToOutline="true">
+
+    <!-- Smoked matte-glass top-lit specular rim overlay (1.5dp inset) -->
+    <ImageView
+        android:id="@+id/widget_block_bg_glass"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg_card_stroke" />
+
+    <FrameLayout
+        android:id="@+id/widget_block_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- Bound Block Content (WIDE_RECTANGLE 4x2) -->
+        <LinearLayout
+            android:id="@+id/widget_block_content"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- Top Row: 40dp App Cube + Title/Subtitle + 56x30 ON/OFF Pill -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/widget_block_cube"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@string/widget_block_cube_desc"
+                    android:scaleType="fitCenter" />
+
+                <LinearLayout
+                    android:id="@+id/widget_block_header_tap"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_block_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/outfit"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="@string/widget_block_title"
+                        android:textColor="#F5F5F7"
+                        android:textFontWeight="500"
+                        android:textSize="16sp" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_block_lock_icon"
+                            android:layout_width="11dp"
+                            android:layout_height="11dp"
+                            android:layout_marginEnd="4dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_widget_lock"
+                            android:tint="#E5534B"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/widget_block_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="@font/outfit"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="Active"
+                            android:textColor="#9A9AA2"
+                            android:textFontWeight="400"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/widget_block_toggle_btn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/widget_bg_pill_white"
+                    android:fontFamily="@font/outfit"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:minWidth="56dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="ON"
+                    android:textColor="#000000"
+                    android:textFontWeight="500"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Flexible Spacer anchoring header to top and progress to bottom -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <!-- Bottom Block: Summary + % stacked 8dp above slim 5dp bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/widget_block_goals_text"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/outfit"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="0/1 steps"
+                    android:textColor="#9A9AA2"
+                    android:textFontWeight="400"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/widget_block_percent_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/outfit"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="0%"
+                    android:textColor="#F5F5F7"
+                    android:textFontWeight="500"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_block_progress_bar"
+                android:layout_width="match_parent"
+                android:layout_height="5dp"
+                android:layout_marginTop="8dp"
+                android:contentDescription="@string/widget_block_progress_desc"
+                android:scaleType="fitXY" />
+        </LinearLayout>
+
+        <!-- Fallback / Removed State -->
+        <LinearLayout
+            android:id="@+id/widget_block_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/outfit"
+                android:gravity="center"
+                android:text="@string/widget_item_removed_title"
+                android:textColor="#F5F5F7"
+                android:textFontWeight="500"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/outfit"
+                android:gravity="center"
+                android:text="@string/widget_item_removed_subtitle"
+                android:textColor="#9A9AA2"
+                android:textFontWeight="400"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

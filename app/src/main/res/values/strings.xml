@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">Minimal Pomodaro</string>
+
+    <string name="widget_item_removed_title">Item removed</string>
+    <string name="widget_item_removed_subtitle">Item removed — tap to reconfigure</string>
+
+    <string name="widget_goal_heatmap_title">Goal Heatmap</string>
+    <string name="widget_goal_heatmap_desc">Track a goal streak, daily check-in, and heatmap matrix (2×2 to 4×2).</string>
+    <string name="widget_goal_badge_desc">Goal icon badge</string>
+    <string name="widget_goal_mark_missed">Mark missed today</string>
+    <string name="widget_goal_mark_completed">Mark completed today</string>
+    <string name="widget_goal_heatmap_matrix_desc">Goal contribution heatmap matrix</string>
+
+    <string name="widget_block_title">Focus Block</string>
+    <string name="widget_block_desc">Monitor and toggle a restriction block and its quota (2×2 to 4×2).</string>
+    <string name="widget_block_cube_desc">Restricted apps preview</string>
+    <string name="widget_block_progress_desc">Block goal completion progress</string>
+    <string name="widget_block_lock_desc">Block lock status</string>
+
+    <string name="widget_limit_title">App Limit</string>
+    <string name="widget_limit_desc">Track daily app usage quota and lock status (2×2 to 4×2).</string>
+    <string name="widget_limit_icon_desc">Limited app icon</string>
+    <string name="widget_limit_progress_desc">Daily app limit usage progress</string>
+    <string name="widget_limit_lock_desc">App limit lock status</string>
+
+    <string name="widget_timer_title">Focus Timer</string>
+    <string name="widget_timer_desc">Independent scalable countdown timer (2×2 to 4×2).</string>
+    <string name="widget_timer_ring_desc">Timer progress ring</string>
+    <string name="widget_timer_progress_desc">Timer progress bar</string>
+    <string name="widget_timer_start_pause">Start or pause timer</string>
+    <string name="widget_timer_reset">Reset timer</string>
+
+    <string name="settings_widgets_section">WIDGETS</string>
+    <string name="settings_add_widgets_title">Add widgets</string>
+    <string name="settings_add_widgets_subtitle">Preview and pin home screen widgets</string>
+    <string name="widget_gallery_title">Widgets</string>
+    <string name="widget_gallery_subtitle">Preview and add widgets to your home screen</string>
+    <string name="widget_gallery_close">Close Widgets</string>
+    <string name="widget_gallery_add">Add</string>
+    <string name="widget_gallery_pin_fallback">Long-press your home screen and choose Widgets to place this widget.</string>
+    <string name="widget_gallery_timer_resize_hint">Tip: Resize the Focus Timer on your home screen to switch between 2×2 and 4×2.</string>
+    <string name="widget_preview_goal_desc">Goal Heatmap 4×2 widget preview</string>
+    <string name="widget_preview_block_desc">Focus Block 4×2 widget preview</string>
+    <string name="widget_preview_limit_desc">App Limit 4×2 widget preview</string>
+    <string name="widget_preview_timer_2x2_desc">Focus Timer 2×2 widget preview</string>
+    <string name="widget_preview_timer_4x2_desc">Focus Timer 4×2 widget preview</string>
+</resources>

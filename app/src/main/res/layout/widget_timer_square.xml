@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_card_solid"
+    android:clipToOutline="true">
+
+    <!-- Smoked matte-glass top-lit specular rim overlay (1.5dp inset) -->
+    <ImageView
+        android:id="@+id/widget_timer_bg_glass"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg_card_stroke" />
+
+    <LinearLayout
+        android:id="@+id/widget_timer_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Top Status Label -->
+        <TextView
+            android:id="@+id/widget_timer_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/outfit"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.1"
+            android:maxLines="1"
+            android:text="TIMER"
+            android:textColor="#9A9AA2"
+            android:textFontWeight="500"
+            android:textSize="10sp" />
+
+        <!-- Fixed non-collapsing FrameLayout: match_parent width + weight=1 height -->
+        <FrameLayout
+            android:id="@+id/widget_timer_ring_container"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="6dp"
+            android:layout_weight="1">
+
+            <ImageView
+                android:id="@+id/widget_timer_ring"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:contentDescription="@string/widget_timer_ring_desc"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/widget_timer_display_paused"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:fontFamily="@font/outfit"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="25:00"
+                android:textColor="#F5F5F7"
+                android:textFontWeight="500"
+                android:textSize="22sp" />
+
+            <Chronometer
+                android:id="@+id/widget_timer_chronometer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:countDown="true"
+                android:fontFamily="@font/outfit"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#F5F5F7"
+                android:textFontWeight="500"
+                android:textSize="22sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Bottom Compact Controls: Reset | Play/Pause | +5m -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/widget_timer_btn_reset"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/widget_bg_pill_dark"
+                android:contentDescription="@string/widget_timer_reset">
+
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_widget_reset"
+                    android:tint="#C2C2CA" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/widget_timer_btn_toggle"
+                android:layout_width="44dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/widget_bg_pill_white"
+                android:contentDescription="@string/widget_timer_start_pause">
+
+                <ImageView
+                    android:id="@+id/widget_timer_btn_toggle_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_widget_play" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/widget_timer_btn_plus5"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/widget_bg_pill_dark"
+                android:fontFamily="@font/outfit"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="+5"
+                android:textColor="#C2C2CA"
+                android:textFontWeight="500"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
