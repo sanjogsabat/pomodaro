@@ -2,9 +2,6 @@ package com.example.ui.components
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,8 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -144,25 +139,18 @@ fun AppEnforcerOverlay(
             Spacer(modifier = Modifier.height(48.dp))
 
             // 3. Primary Action Button ("Back to Focus")
-            var isFocusPressed by remember { mutableStateOf(false) }
-            val focusScale by animateFloatAsState(
-                targetValue = if (isFocusPressed) 0.94f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "focusScale"
-            )
+            val focusInteraction = remember { MutableInteractionSource() }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .graphicsLayer {
-                        scaleX = focusScale
-                        scaleY = focusScale
-                        transformOrigin = TransformOrigin.Center
-                    }
+                    .liquidPressBloom(
+                        interactionSource = focusInteraction,
+                        shape = RoundedCornerShape(50),
+                        expandAmount = 0.06f,
+                        consumeDragInsideDetach = true
+                    )
                     .clip(RoundedCornerShape(50))
                     .background(
                         Brush.linearGradient(
@@ -183,7 +171,7 @@ fun AppEnforcerOverlay(
                         RoundedCornerShape(50)
                     )
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = focusInteraction,
                         indication = null
                     ) {
                         TactileHaptics.click(view)
@@ -204,7 +192,11 @@ fun AppEnforcerOverlay(
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.SansSerif
+                    fontFamily = FontFamily.SansSerif,
+                    modifier = Modifier.liquidPressContentTint(
+                        interactionSource = focusInteraction,
+                        activeColor = com.example.ui.theme.AppTheme.accentAmber
+                    )
                 )
             }
 
@@ -212,25 +204,18 @@ fun AppEnforcerOverlay(
             if (heartsRemaining > 0 && !block.isLocked) {
                 Spacer(modifier = Modifier.height(16.dp))
 
-                var isBypassPressed by remember { mutableStateOf(false) }
-                val bypassScale by animateFloatAsState(
-                    targetValue = if (isBypassPressed) 0.94f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "bypassScale"
-                )
+                val bypassInteraction = remember { MutableInteractionSource() }
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .graphicsLayer {
-                            scaleX = bypassScale
-                            scaleY = bypassScale
-                            transformOrigin = TransformOrigin.Center
-                        }
+                        .liquidPressBloom(
+                            interactionSource = bypassInteraction,
+                            shape = RoundedCornerShape(50),
+                            expandAmount = 0.06f,
+                            consumeDragInsideDetach = true
+                        )
                         .clip(RoundedCornerShape(50))
                         .background(
                             Brush.linearGradient(
@@ -251,7 +236,7 @@ fun AppEnforcerOverlay(
                             RoundedCornerShape(50)
                         )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = bypassInteraction,
                             indication = null
                         ) {
                             TactileHaptics.doubleTick(view)
@@ -265,7 +250,11 @@ fun AppEnforcerOverlay(
                         color = Color(0xFFFF6B6B),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = bypassInteraction,
+                            activeColor = com.example.ui.theme.AppTheme.accentAmber
+                        )
                     )
                 }
             }

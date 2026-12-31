@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -102,11 +104,22 @@ fun GoalIconPickerSheet(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium
                 )
-                IconButton(onClick = onDismiss) {
+                val closeSheetInteraction = remember { MutableInteractionSource() }
+                IconButton(
+                    onClick = onDismiss,
+                    interactionSource = closeSheetInteraction,
+                    modifier = Modifier.liquidPressBloom(
+                        interactionSource = closeSheetInteraction,
+                        shape = CircleShape,
+                        expandAmount = 0.08f,
+                        consumeDragInsideDetach = true
+                    )
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close icon picker",
-                        tint = AppTheme.secondaryText
+                        tint = AppTheme.secondaryText,
+                        modifier = Modifier.liquidPressContentTint(interactionSource = closeSheetInteraction)
                     )
                 }
             }
@@ -125,14 +138,21 @@ fun GoalIconPickerSheet(
             ) {
                 listOf(false to "Icons", true to "Emojis").forEach { (isEmojiTab, label) ->
                     val active = showEmojis == isEmojiTab
+                    val tabInteraction = remember(isEmojiTab) { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(40.dp)
+                            .liquidPressBloom(
+                                interactionSource = tabInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.06f,
+                                consumeDragInsideDetach = true
+                            )
                             .clip(CircleShape)
                             .background(if (active) AppTheme.selectedPillBg else Color.Transparent)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = tabInteraction,
                                 indication = null
                             ) {
                                 TactileHaptics.lightTick(view)
@@ -145,7 +165,8 @@ fun GoalIconPickerSheet(
                             color = if (active) AppTheme.primaryText else AppTheme.secondaryText,
                             fontFamily = AppTheme.fontFamily,
                             fontSize = 14.sp,
-                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
+                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                            modifier = Modifier.liquidPressContentTint(interactionSource = tabInteraction)
                         )
                     }
                 }
@@ -311,11 +332,21 @@ fun CustomCategoryDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val cancelCatInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .height(48.dp)
+                            .liquidPressBloom(
+                                interactionSource = cancelCatInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.06f,
+                                consumeDragInsideDetach = true
+                            )
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(
+                                interactionSource = cancelCatInteraction,
+                                indication = null
+                            ) {
                                 TactileHaptics.lightTick(view)
                                 onDismiss()
                             }
@@ -327,19 +358,32 @@ fun CustomCategoryDialog(
                             color = AppTheme.secondaryText,
                             fontFamily = AppTheme.fontFamily,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.liquidPressContentTint(interactionSource = cancelCatInteraction)
                         )
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
 
                     val enabled = input.trim().isNotEmpty()
+                    val saveCatInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .height(48.dp)
+                            .liquidPressBloom(
+                                interactionSource = saveCatInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.06f,
+                                enabled = enabled,
+                                consumeDragInsideDetach = true
+                            )
                             .clip(CircleShape)
                             .background(if (enabled) selectedColor else AppTheme.cardBorder)
-                            .clickable(enabled = enabled) {
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = saveCatInteraction,
+                                indication = null
+                            ) {
                                 TactileHaptics.confirm(view)
                                 onConfirm(input.trim())
                             }
@@ -353,7 +397,12 @@ fun CustomCategoryDialog(
                             else AppTheme.secondaryText,
                             fontFamily = AppTheme.fontFamily,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.liquidPressContentTint(
+                                interactionSource = saveCatInteraction,
+                                activeColor = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentCoral,
+                                enabled = enabled
+                            )
                         )
                     }
                 }
@@ -479,13 +528,27 @@ private fun AmPmTogglePill(
         AppTheme.secondaryText
     }
 
+    val pillInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(width = 62.dp, height = 44.dp)
+            .liquidPressBloom(
+                interactionSource = pillInteraction,
+                shape = RoundedCornerShape(12.dp),
+                expandAmount = 0.08f,
+                enabled = enabled,
+                shadowCornerRadius = 12.dp,
+                consumeDragInsideDetach = true
+            )
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                interactionSource = pillInteraction,
+                indication = null,
+                onClick = onClick
+            )
             .testTag("goal_ampm_${label.lowercase()}"),
         contentAlignment = Alignment.Center
     ) {
@@ -494,7 +557,8 @@ private fun AmPmTogglePill(
             color = textColor,
             fontFamily = AppTheme.fontFamily,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.liquidPressContentTint(interactionSource = pillInteraction, enabled = enabled)
         )
     }
 }

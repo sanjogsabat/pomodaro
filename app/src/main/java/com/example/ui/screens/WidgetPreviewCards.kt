@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,15 +28,23 @@ import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -41,40 +52,45 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.ChronoAccentAmber
+import com.example.ui.theme.ChronoAccentCoral
 import kotlin.math.min
 
-// True-to-widget matte AMOLED palette so previews match the actual Android Home Screen widgets
+// True-to-widget matte AMOLED palette with restrained amber-coral accents
 private val WidgetCardSurface = Color(0xFF121214)
 private val WidgetGoalSurface = Color(0xFF18181B)
-private val WidgetCardBorder = Color.White.copy(alpha = 0.09f)
+private val WidgetGlassBorderTop = Color.White.copy(alpha = 0.14f)
+private val WidgetGlassBorderBottom = Color.White.copy(alpha = 0.06f)
 private val WidgetSubtleFill = Color.White.copy(alpha = 0.07f)
 private val WidgetMutedText = Color(0xFF8E8E93)
 private val WidgetSoftIcon = Color(0xFFA3A3A8)
-private val WidgetTrackColor = Color.White.copy(alpha = 0.10f)
-private val GoalCoralAccent = Color(0xFFF07178)
-private val BlockProgressGreen = Color(0xFF4ADE80)
-private val LimitProgressAmber = Color(0xFFF59E0B)
+private val WidgetTrackColor = Color(0xFF2C2C2E)
+private val WidgetEmptyCell = Color(0xFF1E1E22)
+private val BlockRestrainedGreen = Color(0xFF6BD39A)
+
+private fun widgetGlassBorderBrush(): Brush =
+    Brush.verticalGradient(listOf(WidgetGlassBorderTop, WidgetGlassBorderBottom))
 
 /**
- * 4×2 Goal Heatmap preview styled after the reference layout:
- * matte charcoal card with coral-tinted border, title + streak flame on left,
- * circular X + rounded-square Shield on right, and a dense axis-free 7-row heatmap.
+ * 4×2 Goal Heatmap preview with matte charcoal card, restrained warm coral-amber
+ * heatmap cells, and #1E1E22 empty cells.
  */
 @Composable
 fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.widget_preview_goal_desc)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(WidgetGoalSurface)
-            .border(1.6.dp, GoalCoralAccent.copy(alpha = 0.65f), shape)
+            .border(1.dp, widgetGlassBorderBrush(), shape)
             .padding(start = 16.dp, top = 13.dp, end = 14.dp, bottom = 13.dp)
             .semantics { contentDescription = description }
     ) {
@@ -88,7 +104,7 @@ fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
                     color = Color.White,
                     fontSize = 17.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -97,7 +113,7 @@ fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
                     Icon(
                         painter = painterResource(R.drawable.ic_widget_flame),
                         contentDescription = null,
-                        tint = GoalCoralAccent,
+                        tint = ChronoAccentAmber,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -112,32 +128,32 @@ fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
                 }
             }
 
-            // Circular tinted X button
+            // Matte circular X check-in button
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(GoalCoralAccent.copy(alpha = 0.16f))
-                    .border(1.dp, GoalCoralAccent.copy(alpha = 0.45f), CircleShape),
+                    .background(ChronoAccentCoral.copy(alpha = 0.14f))
+                    .border(1.dp, ChronoAccentCoral.copy(alpha = 0.35f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_widget_close),
                     contentDescription = null,
-                    tint = GoalCoralAccent,
+                    tint = ChronoAccentCoral,
                     modifier = Modifier.size(14.dp)
                 )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Slightly larger rounded-square Shield button
+            // Matte rounded-square Shield button
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.2.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, widgetGlassBorderBrush(), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -151,9 +167,7 @@ fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Dense edge-to-edge axis-free 7x24 heatmap matching WidgetBitmapRenderer.renderGoalHeatmap
         GoalPreviewHeatmapCanvas(
-            accentColor = GoalCoralAccent,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(82.dp)
@@ -163,14 +177,11 @@ fun GoalHeatmapWidgetPreview(modifier: Modifier = Modifier) {
 
 @Composable
 private fun GoalPreviewHeatmapCanvas(
-    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    // Pattern for the active trailing 10 columns (0=neutral, 1=completed, 2=missed)
-    // Mirrors the organic look of the reference screenshot without external fixtures
     val activePattern = listOf(
         listOf(1, 1, 1, 1, 1, 1, 1, 1, 1, 1), // Mon
-        listOf(2, 1, 2, 1, 1, 1, 1, 1, 1, 0), // Tue (col 23 row 1 = today outline)
+        listOf(2, 1, 2, 1, 1, 1, 1, 1, 1, 0), // Tue (today outline)
         listOf(0, 1, 1, 1, 1, 2, 1, 1, 1, 0), // Wed
         listOf(0, 1, 2, 1, 1, 1, 2, 2, 1, 0), // Thu
         listOf(1, 1, 1, 1, 1, 2, 1, 1, 2, 0), // Fri
@@ -191,9 +202,7 @@ private fun GoalPreviewHeatmapCanvas(
         val gridH = rows * cellSize + (rows - 1) * cellGap
         val startX = (size.width - gridW) / 2f
         val startY = (size.height - gridH) / 2f
-        val corner = CornerRadius(cellSize * 0.20f, cellSize * 0.20f)
-        val neutralColor = Color.White.copy(alpha = 0.10f)
-        val missedBgColor = Color.White.copy(alpha = 0.11f)
+        val corner = CornerRadius(cellSize * 0.22f, cellSize * 0.22f)
         val strokeWidth = 1.4.dp.toPx()
 
         for (col in 0 until weeks) {
@@ -216,7 +225,7 @@ private fun GoalPreviewHeatmapCanvas(
                 when {
                     isToday -> {
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.08f),
+                            color = WidgetEmptyCell,
                             topLeft = topLeft,
                             size = rectSize,
                             cornerRadius = corner
@@ -231,8 +240,14 @@ private fun GoalPreviewHeatmapCanvas(
                         )
                     }
                     state == 1 -> {
+                        val intensity = (patternIndex.coerceAtLeast(0) / 9f)
+                        val cellColor = lerp(
+                            ChronoAccentCoral.copy(alpha = 0.72f),
+                            ChronoAccentAmber,
+                            intensity * 0.55f
+                        )
                         drawRoundRect(
-                            color = accentColor,
+                            color = cellColor,
                             topLeft = topLeft,
                             size = rectSize,
                             cornerRadius = corner
@@ -240,22 +255,22 @@ private fun GoalPreviewHeatmapCanvas(
                     }
                     state == 2 -> {
                         drawRoundRect(
-                            color = missedBgColor,
+                            color = WidgetEmptyCell,
                             topLeft = topLeft,
                             size = rectSize,
                             cornerRadius = corner
                         )
-                        val inset = cellSize * 0.28f
-                        val xStroke = (cellSize * 0.13f).coerceAtLeast(1.2f)
+                        val inset = cellSize * 0.29f
+                        val xStroke = (cellSize * 0.13f).coerceAtLeast(1.1f)
                         drawLine(
-                            color = accentColor,
+                            color = ChronoAccentCoral.copy(alpha = 0.75f),
                             start = Offset(x + inset, y + inset),
                             end = Offset(x + cellSize - inset, y + cellSize - inset),
                             strokeWidth = xStroke,
                             cap = StrokeCap.Round
                         )
                         drawLine(
-                            color = accentColor,
+                            color = ChronoAccentCoral.copy(alpha = 0.75f),
                             start = Offset(x + cellSize - inset, y + inset),
                             end = Offset(x + inset, y + cellSize - inset),
                             strokeWidth = xStroke,
@@ -264,7 +279,7 @@ private fun GoalPreviewHeatmapCanvas(
                     }
                     else -> {
                         drawRoundRect(
-                            color = neutralColor,
+                            color = WidgetEmptyCell,
                             topLeft = topLeft,
                             size = rectSize,
                             cornerRadius = corner
@@ -277,19 +292,19 @@ private fun GoalPreviewHeatmapCanvas(
 }
 
 /**
- * 4×2 Focus Block preview matching widget_block.xml.
+ * 4×2 Focus Block preview with matte glass border and animated progress bar.
  */
 @Composable
 fun BlockWidgetPreview(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.widget_preview_block_desc)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(WidgetCardSurface)
-            .border(1.dp, WidgetCardBorder, shape)
+            .border(1.dp, widgetGlassBorderBrush(), shape)
             .padding(16.dp)
             .semantics { contentDescription = description }
     ) {
@@ -297,13 +312,12 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Miniature 2x2 app cube
             Box(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(WidgetSubtleFill)
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+                    .border(1.dp, widgetGlassBorderBrush(), RoundedCornerShape(12.dp))
                     .padding(5.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -328,7 +342,7 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
                     color = Color.White,
                     fontSize = 15.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -344,10 +358,10 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
 
             Box(
                 modifier = Modifier
-                    .height(34.dp)
+                    .height(32.dp)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -383,7 +397,7 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
                 color = Color.White,
                 fontSize = 12.sp,
                 fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -391,8 +405,8 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.height(8.dp))
 
         WidgetPreviewProgressBar(
-            progress = 0.69f,
-            fillColor = BlockProgressGreen,
+            targetProgress = 0.69f,
+            brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.88f), BlockRestrainedGreen)),
             height = 6.dp
         )
     }
@@ -401,39 +415,39 @@ fun BlockWidgetPreview(modifier: Modifier = Modifier) {
 @Composable
 private fun MiniCubeTile(
     tint: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(4.dp))
-            .background(tint.copy(alpha = 0.24f)),
+            .background(tint.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = tint,
+            tint = tint.copy(alpha = 0.9f),
             modifier = Modifier.size(9.dp)
         )
     }
 }
 
 /**
- * 4×2 App Limit preview matching widget_limit.xml.
+ * 4×2 App Limit preview with warm amber-to-coral gradient progress bar.
  */
 @Composable
 fun LimitWidgetPreview(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.widget_preview_limit_desc)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(WidgetCardSurface)
-            .border(1.dp, WidgetCardBorder, shape)
+            .border(1.dp, widgetGlassBorderBrush(), shape)
             .padding(16.dp)
             .semantics { contentDescription = description }
     ) {
@@ -446,20 +460,20 @@ fun LimitWidgetPreview(modifier: Modifier = Modifier) {
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(WidgetSubtleFill)
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp)),
+                    .border(1.dp, widgetGlassBorderBrush(), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(LimitProgressAmber.copy(alpha = 0.22f)),
+                        .background(ChronoAccentAmber.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SmartDisplay,
                         contentDescription = null,
-                        tint = LimitProgressAmber,
+                        tint = ChronoAccentAmber,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -475,7 +489,7 @@ fun LimitWidgetPreview(modifier: Modifier = Modifier) {
                     color = Color.White,
                     fontSize = 15.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -491,10 +505,10 @@ fun LimitWidgetPreview(modifier: Modifier = Modifier) {
 
             Box(
                 modifier = Modifier
-                    .height(34.dp)
+                    .height(32.dp)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -526,7 +540,7 @@ fun LimitWidgetPreview(modifier: Modifier = Modifier) {
                 color = Color.White,
                 fontSize = 12.sp,
                 fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
@@ -534,20 +548,28 @@ fun LimitWidgetPreview(modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.height(8.dp))
 
         WidgetPreviewProgressBar(
-            progress = 0.70f,
-            fillColor = LimitProgressAmber,
+            targetProgress = 0.70f,
+            brush = Brush.horizontalGradient(listOf(ChronoAccentAmber, ChronoAccentCoral)),
             height = 6.dp
         )
     }
 }
 
 /**
- * 2×2 Independent Focus Timer preview matching widget_timer_2x2.xml.
+ * 2×2 Independent Focus Timer preview with circular precision progress ring.
  */
 @Composable
 fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.widget_preview_timer_2x2_desc)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
+
+    var animateIn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateIn = true }
+    val ringSweep by animateFloatAsState(
+        targetValue = if (animateIn) 252f else 0f,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "timer_2x2_ring_sweep"
+    )
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -558,7 +580,7 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                 .size(168.dp)
                 .clip(shape)
                 .background(WidgetCardSurface)
-                .border(1.dp, WidgetCardBorder, shape)
+                .border(1.dp, widgetGlassBorderBrush(), shape)
                 .padding(12.dp)
                 .semantics { contentDescription = description },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -569,8 +591,8 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                 color = WidgetMutedText,
                 fontSize = 9.sp,
                 fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp
             )
 
             Box(
@@ -591,9 +613,11 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                         style = Stroke(width = strokePx, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        color = Color.White,
+                        brush = Brush.sweepGradient(
+                            colors = listOf(Color.White, ChronoAccentAmber, ChronoAccentCoral, Color.White)
+                        ),
                         startAngle = -90f,
-                        sweepAngle = 252f,
+                        sweepAngle = ringSweep,
                         useCenter = false,
                         topLeft = Offset(inset, inset),
                         size = arcSize,
@@ -605,7 +629,7 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                     color = Color.White,
                     fontSize = 22.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
@@ -618,7 +642,8 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(WidgetSubtleFill),
+                        .background(WidgetSubtleFill)
+                        .border(1.dp, widgetGlassBorderBrush(), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -647,7 +672,8 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(WidgetSubtleFill),
+                        .background(WidgetSubtleFill)
+                        .border(1.dp, widgetGlassBorderBrush(), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -655,7 +681,7 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                         color = WidgetSoftIcon,
                         fontSize = 10.sp,
                         fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
@@ -665,19 +691,19 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
 }
 
 /**
- * 4×2 Independent Focus Timer preview matching widget_timer_4x2.xml.
+ * 4×2 Independent Focus Timer preview with matte preset pills and slim progress track.
  */
 @Composable
 fun TimerWidget4x2Preview(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.widget_preview_timer_4x2_desc)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(WidgetCardSurface)
-            .border(1.dp, WidgetCardBorder, shape)
+            .border(1.dp, widgetGlassBorderBrush(), shape)
             .padding(16.dp)
             .semantics { contentDescription = description }
     ) {
@@ -691,8 +717,8 @@ fun TimerWidget4x2Preview(modifier: Modifier = Modifier) {
                     color = WidgetMutedText,
                     fontSize = 10.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.0.sp
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -700,7 +726,7 @@ fun TimerWidget4x2Preview(modifier: Modifier = Modifier) {
                     color = Color.White,
                     fontSize = 36.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     lineHeight = 38.sp
                 )
@@ -736,7 +762,8 @@ fun TimerWidget4x2Preview(modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(WidgetSubtleFill),
+                            .background(WidgetSubtleFill)
+                            .border(1.dp, widgetGlassBorderBrush(), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -754,8 +781,8 @@ fun TimerWidget4x2Preview(modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.height(12.dp))
 
         WidgetPreviewProgressBar(
-            progress = 1.0f,
-            fillColor = Color.White.copy(alpha = 0.85f),
+            targetProgress = 1.0f,
+            brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.85f), ChronoAccentAmber)),
             height = 5.dp
         )
     }
@@ -767,7 +794,12 @@ private fun TimerPresetChip(label: String, selected: Boolean) {
         modifier = Modifier
             .height(24.dp)
             .clip(CircleShape)
-            .background(if (selected) Color.White.copy(alpha = 0.14f) else WidgetSubtleFill)
+            .background(if (selected) Color(0xFF242429) else WidgetSubtleFill)
+            .border(
+                width = 1.dp,
+                color = if (selected) ChronoAccentAmber.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+                shape = CircleShape
+            )
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -776,7 +808,7 @@ private fun TimerPresetChip(label: String, selected: Boolean) {
             color = if (selected) Color.White else WidgetSoftIcon,
             fontSize = 10.sp,
             fontFamily = AppTheme.fontFamily,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             style = TextStyle(fontFeatureSettings = "tnum")
         )
     }
@@ -788,7 +820,8 @@ private fun TimerSmallControlText(label: String) {
         modifier = Modifier
             .size(28.dp)
             .clip(CircleShape)
-            .background(WidgetSubtleFill),
+            .background(WidgetSubtleFill)
+            .border(1.dp, widgetGlassBorderBrush(), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -796,7 +829,7 @@ private fun TimerSmallControlText(label: String) {
             color = WidgetSoftIcon,
             fontSize = 10.sp,
             fontFamily = AppTheme.fontFamily,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             style = TextStyle(fontFeatureSettings = "tnum")
         )
     }
@@ -804,10 +837,18 @@ private fun TimerSmallControlText(label: String) {
 
 @Composable
 private fun WidgetPreviewProgressBar(
-    progress: Float,
-    fillColor: Color,
-    height: androidx.compose.ui.unit.Dp
+    targetProgress: Float,
+    brush: Brush,
+    height: Dp
 ) {
+    var animateIn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animateIn = true }
+    val progress by animateFloatAsState(
+        targetValue = if (animateIn) targetProgress.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+        label = "widget_preview_progress"
+    )
+
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -819,11 +860,10 @@ private fun WidgetPreviewProgressBar(
             size = size,
             cornerRadius = radius
         )
-        val clamped = progress.coerceIn(0f, 1f)
-        if (clamped > 0f) {
+        if (progress > 0f) {
             drawRoundRect(
-                color = fillColor,
-                size = Size((size.width * clamped).coerceAtLeast(size.height), size.height),
+                brush = brush,
+                size = Size((size.width * progress).coerceAtLeast(size.height), size.height),
                 cornerRadius = radius
             )
         }

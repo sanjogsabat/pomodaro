@@ -97,6 +97,9 @@ import com.example.haptics.TactileHaptics
 import com.example.model.Block
 import com.example.model.Goal
 import com.example.model.HeartState
+import com.example.ui.components.Ios26LiquidGlassSwitch
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.components.monochromeSwitchColors
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.SemanticRed
@@ -655,8 +658,8 @@ fun BlockCard(
 
             Spacer(modifier = Modifier.width(if (compact) 8.dp else 12.dp))
 
-            // Right (Toggle): Refined monochrome switch
-            Switch(
+            // Right (Toggle): Unified iOS 26 liquid-glass switch with elastic spring rebound
+            Ios26LiquidGlassSwitch(
                 checked = block.isActive,
                 onCheckedChange = { checked ->
                     TactileHaptics.lightTick(view)
@@ -666,7 +669,7 @@ fun BlockCard(
                         onToggleActive(checked)
                     }
                 },
-                colors = monochromeSwitchColors(),
+                backdropColor = AppTheme.surfaceColor,
                 modifier = Modifier.testTag("block_switch_${block.id}")
             )
         }
@@ -809,6 +812,7 @@ fun BlockCard(
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 val canInteractWithLock = isLocked || block.isActive
+                val padlockInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
@@ -819,7 +823,16 @@ fun BlockCard(
                         }
                     },
                     enabled = canInteractWithLock,
-                    modifier = Modifier.testTag("block_padlock_${block.id}")
+                    interactionSource = padlockInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = padlockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            enabled = canInteractWithLock,
+                            consumeDragInsideDetach = false
+                        )
+                        .testTag("block_padlock_${block.id}")
                 ) {
                     Box(
                         modifier = Modifier
@@ -838,11 +851,14 @@ fun BlockCard(
                                 else -> "Lock block"
                             },
                             tint = if (isLocked) AppTheme.primaryText else AppTheme.secondaryText,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier
+                                .size(15.dp)
+                                .liquidPressContentTint(interactionSource = padlockInteraction, enabled = canInteractWithLock)
                         )
                     }
                 }
 
+                val deleteInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
@@ -852,13 +868,23 @@ fun BlockCard(
                             onDeleteBlock()
                         }
                     },
-                    modifier = Modifier.testTag("block_delete_button_${block.id}")
+                    interactionSource = deleteInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = deleteInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = false
+                        )
+                        .testTag("block_delete_button_${block.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,
                         contentDescription = "Delete block",
                         tint = AppTheme.secondaryText.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .liquidPressContentTint(interactionSource = deleteInteraction)
                     )
                 }
             }
@@ -1000,10 +1026,20 @@ fun LockedBlockDialog(
                         )
                     }
 
-                    IconButton(onClick = {
-                        TactileHaptics.lightTick(view)
-                        onDismiss()
-                    }) {
+                    val closeInteraction = remember { MutableInteractionSource() }
+                    IconButton(
+                        onClick = {
+                            TactileHaptics.lightTick(view)
+                            onDismiss()
+                        },
+                        interactionSource = closeInteraction,
+                        modifier = Modifier.liquidPressBloom(
+                            interactionSource = closeInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = true
+                        )
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
@@ -1016,7 +1052,9 @@ fun LockedBlockDialog(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .liquidPressContentTint(interactionSource = closeInteraction)
                             )
                         }
                     }
@@ -1039,15 +1077,24 @@ fun LockedBlockDialog(
 
                 // Emergency Unlock Button
                 val hasHearts = heartsRemaining > 0
+                val emergencyUnlockInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.confirm(view)
                         onEmergencyUnlock()
                     },
                     enabled = hasHearts,
+                    interactionSource = emergencyUnlockInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .liquidPressBloom(
+                            interactionSource = emergencyUnlockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            enabled = hasHearts,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("emergency_unlock_button"),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -1059,7 +1106,12 @@ fun LockedBlockDialog(
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = emergencyUnlockInteraction,
+                            activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral,
+                            enabled = hasHearts
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Favorite,
@@ -1095,14 +1147,22 @@ fun LockedBlockDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Secondary Temporary Unlock (5m) Pill Button
+                val tempUnlockInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.lightTick(view)
                         onTemporaryUnlock()
                     },
+                    interactionSource = tempUnlockInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .liquidPressBloom(
+                            interactionSource = tempUnlockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            consumeDragInsideDetach = true
+                        )
                         .border(1.dp, AppTheme.cardBorder, CircleShape)
                         .testTag("temporary_unlock_button"),
                     shape = CircleShape,
@@ -1115,7 +1175,8 @@ fun LockedBlockDialog(
                         text = "Temporary Unlock (5m)",
                         fontFamily = AppTheme.fontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        modifier = Modifier.liquidPressContentTint(interactionSource = tempUnlockInteraction)
                     )
                 }
             }
@@ -1191,12 +1252,21 @@ fun LockConfigDialog(
                         modifier = Modifier.testTag("lock_dialog_title")
                     )
 
+                    val closeLockInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = {
                             TactileHaptics.lightTick(view)
                             onDismiss()
                         },
-                        modifier = Modifier.testTag("lock_dialog_close_button")
+                        interactionSource = closeLockInteraction,
+                        modifier = Modifier
+                            .liquidPressBloom(
+                                interactionSource = closeLockInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.08f,
+                                consumeDragInsideDetach = true
+                            )
+                            .testTag("lock_dialog_close_button")
                     ) {
                         Box(
                             modifier = Modifier
@@ -1210,7 +1280,9 @@ fun LockConfigDialog(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .liquidPressContentTint(interactionSource = closeLockInteraction)
                             )
                         }
                     }
@@ -1246,10 +1318,17 @@ fun LockConfigDialog(
                 ) {
                     presets.forEach { hours ->
                         val isSelected = selectedPresetHours == hours && customDaysInput.isBlank()
+                        val chipInteraction = remember(hours) { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(40.dp)
+                                .liquidPressBloom(
+                                    interactionSource = chipInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.06f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
                                 .background(if (isSelected) AppTheme.primaryActionBg else AppTheme.iconBadgeBg)
                                 .border(
@@ -1257,7 +1336,10 @@ fun LockConfigDialog(
                                     if (isSelected) AppTheme.primaryActionBg else AppTheme.cardBorder,
                                     CircleShape
                                 )
-                                .clickable {
+                                .clickable(
+                                    interactionSource = chipInteraction,
+                                    indication = null
+                                ) {
                                     TactileHaptics.lightTick(view)
                                     selectedPresetHours = hours
                                     customDaysInput = ""
@@ -1272,7 +1354,15 @@ fun LockConfigDialog(
                                 fontSize = 13.sp,
                                 fontFamily = AppTheme.fontFamily,
                                 fontWeight = FontWeight.Medium,
-                                style = TextStyle(fontFeatureSettings = "tnum")
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.liquidPressContentTint(
+                                    interactionSource = chipInteraction,
+                                    activeColor = if (isSelected) {
+                                        if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                                    } else {
+                                        if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                                    }
+                                )
                             )
                         }
                     }
@@ -1312,6 +1402,7 @@ fun LockConfigDialog(
                 Spacer(modifier = Modifier.height(28.dp))
 
                 // Action: Done button
+                val doneLockInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.doubleTick(view)
@@ -1324,9 +1415,16 @@ fun LockConfigDialog(
                         val futureTimestamp = System.currentTimeMillis() + durationMillis
                         onConfirmLock(futureTimestamp)
                     },
+                    interactionSource = doneLockInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .liquidPressBloom(
+                            interactionSource = doneLockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("lock_dialog_done_button"),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -1338,7 +1436,11 @@ fun LockConfigDialog(
                         text = "Done",
                         fontSize = 15.sp,
                         fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = doneLockInteraction,
+                            activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                        )
                     )
                 }
             }

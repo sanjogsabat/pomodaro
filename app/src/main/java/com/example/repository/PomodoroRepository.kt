@@ -51,7 +51,12 @@ class PomodoroRepository(
     private val scope = CoroutineScope(Dispatchers.Main)
     private var tickerJob: Job? = null
     private var autoDimJob: Job? = null
+    @Volatile
     private var lastUserInteractionTime = System.currentTimeMillis()
+    @Volatile
+    private var isPointerDown = false
+    @Volatile
+    private var isImmersiveEligible = true
 
     var onFocusSessionCompleted: ((Int) -> Unit)? = null
 
@@ -203,28 +208,71 @@ class PomodoroRepository(
         hapticEngine.doubleTick()
     }
 
+    fun setImmersiveEligible(eligible: Boolean) {
+        if (isImmersiveEligible == eligible) return
+        isImmersiveEligible = eligible
+        if (!eligible) {
+            autoDimJob?.cancel()
+            if (_timerState.value.isImmersiveDimmed) {
+                _timerState.update { it.copy(isImmersiveDimmed = false) }
+            }
+        } else {
+            lastUserInteractionTime = System.currentTimeMillis()
+            restartAutoDimMonitor()
+        }
+    }
+
+    fun onPointerDown() {
+        isPointerDown = true
+        lastUserInteractionTime = System.currentTimeMillis()
+        autoDimJob?.cancel()
+        if (_timerState.value.isImmersiveDimmed) {
+            _timerState.update { it.copy(isImmersiveDimmed = false) }
+            hapticEngine.lightImpact()
+        }
+    }
+
+    fun onPointerUp() {
+        isPointerDown = false
+        lastUserInteractionTime = System.currentTimeMillis()
+        restartAutoDimMonitor()
+    }
+
     fun userTappedScreen() {
         lastUserInteractionTime = System.currentTimeMillis()
         if (_timerState.value.isImmersiveDimmed) {
             _timerState.update { it.copy(isImmersiveDimmed = false) }
             hapticEngine.lightImpact()
         }
-        restartAutoDimMonitor()
+        if (!isPointerDown) {
+            restartAutoDimMonitor()
+        }
     }
 
     private fun restartAutoDimMonitor() {
         autoDimJob?.cancel()
-        if (!_timerState.value.isRunning) {
-            _timerState.update { it.copy(isImmersiveDimmed = false) }
+        if (!_timerState.value.isRunning || !isImmersiveEligible) {
+            if (_timerState.value.isImmersiveDimmed) {
+                _timerState.update { it.copy(isImmersiveDimmed = false) }
+            }
             return
         }
+        if (isPointerDown) {
+            return
+        }
+        val scheduledAt = lastUserInteractionTime
         autoDimJob = scope.launch {
-            while (isActive) {
-                delay(1000)
-                val elapsed = System.currentTimeMillis() - lastUserInteractionTime
-                if (elapsed >= 7000 && !_timerState.value.isImmersiveDimmed && _timerState.value.isRunning) {
-                    _timerState.update { it.copy(isImmersiveDimmed = true) }
-                }
+            delay(IMMERSIVE_IDLE_TIMEOUT_MS)
+            val elapsed = System.currentTimeMillis() - lastUserInteractionTime
+            if (
+                scheduledAt == lastUserInteractionTime &&
+                !isPointerDown &&
+                isImmersiveEligible &&
+                _timerState.value.isRunning &&
+                elapsed >= IMMERSIVE_IDLE_TIMEOUT_MS &&
+                !_timerState.value.isImmersiveDimmed
+            ) {
+                _timerState.update { it.copy(isImmersiveDimmed = true) }
             }
         }
     }
@@ -470,6 +518,8 @@ class PomodoroRepository(
     }
 
     companion object {
+        private const val IMMERSIVE_IDLE_TIMEOUT_MS = 7_000L
+
         @Volatile
         private var instance: PomodoroRepository? = null
 

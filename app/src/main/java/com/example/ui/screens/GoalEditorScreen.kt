@@ -90,6 +90,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.GoalEntity
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.Ios26LiquidGlassSwitch
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.components.monochromeSwitchColors
 import com.example.ui.theme.AppTheme
 
@@ -276,18 +279,29 @@ fun GoalEditorScreen(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val navBtnInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
                         if (stage > 0) stage-- else onDismiss()
                     },
-                    modifier = Modifier.testTag("goal_editor_nav_button")
+                    interactionSource = navBtnInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = navBtnInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = true
+                        )
+                        .testTag("goal_editor_nav_button")
                 ) {
                     Icon(
                         imageVector = if (stage == 0) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = if (stage == 0) "Close" else "Back",
                         tint = AppTheme.primaryText,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier
+                            .size(24.dp)
+                            .liquidPressContentTint(interactionSource = navBtnInteraction)
                     )
                 }
 
@@ -393,14 +407,26 @@ fun GoalEditorScreen(
                 AppTheme.secondaryText
             }
 
+            val primaryBtnInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp)
                     .height(54.dp)
+                    .liquidPressBloom(
+                        interactionSource = primaryBtnInteraction,
+                        shape = CircleShape,
+                        expandAmount = 0.06f,
+                        enabled = isActionEnabled,
+                        consumeDragInsideDetach = true
+                    )
                     .clip(CircleShape)
                     .background(buttonBg)
-                    .clickable(enabled = isActionEnabled) {
+                    .clickable(
+                        enabled = isActionEnabled,
+                        interactionSource = primaryBtnInteraction,
+                        indication = null
+                    ) {
                         if (stage < 2) {
                             TactileHaptics.click(view)
                             stage++
@@ -429,7 +455,12 @@ fun GoalEditorScreen(
                     color = buttonTextColor,
                     fontFamily = AppTheme.fontFamily,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.liquidPressContentTint(
+                        interactionSource = primaryBtnInteraction,
+                        activeColor = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentCoral,
+                        enabled = isActionEnabled
+                    )
                 )
             }
         }
@@ -901,13 +932,13 @@ private fun StageThreeReminder(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
-            Switch(
+            Ios26LiquidGlassSwitch(
                 checked = reminderEnabled,
                 onCheckedChange = {
                     TactileHaptics.lightTick(view)
                     onToggleReminder(it)
                 },
-                colors = monochromeSwitchColors(),
+                backdropColor = AppTheme.background,
                 modifier = Modifier.testTag("goal_reminder_toggle")
             )
         }

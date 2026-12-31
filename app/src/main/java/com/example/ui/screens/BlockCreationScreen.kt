@@ -98,6 +98,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.model.Block
 import com.example.model.Goal
 import com.example.ui.theme.AppTheme
@@ -321,6 +323,7 @@ fun BlockCreationScreen(
 
                     val canSave = blockName.isNotBlank() && configuredGoals.isNotEmpty() && selectedRestrictedApps.isNotEmpty()
 
+                    val doneBlockInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             if (!canSave) return@Button
@@ -393,9 +396,17 @@ fun BlockCreationScreen(
                             onSaveBlock(resultBlock)
                         },
                         enabled = canSave,
+                        interactionSource = doneBlockInteraction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
+                            .liquidPressBloom(
+                                interactionSource = doneBlockInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.06f,
+                                enabled = canSave,
+                                consumeDragInsideDetach = true
+                            )
                             .graphicsLayer { alpha = if (canSave) 1f else 0.35f }
                             .testTag("block_done_button"),
                         shape = CircleShape,
@@ -410,7 +421,12 @@ fun BlockCreationScreen(
                             text = "Done",
                             fontFamily = AppTheme.fontFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
+                            modifier = Modifier.liquidPressContentTint(
+                                interactionSource = doneBlockInteraction,
+                                activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral,
+                                enabled = canSave
+                            )
                         )
                     }
                 }
@@ -836,11 +852,21 @@ fun BlockCreationScreen(
             ) {
                 // Delete button (visible when editing an existing block)
                 if (isEditing) {
+                    val deleteBlockInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .liquidPressBloom(
+                                interactionSource = deleteBlockInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.08f,
+                                consumeDragInsideDetach = true
+                            )
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(
+                                interactionSource = deleteBlockInteraction,
+                                indication = null
+                            ) {
                                 TactileHaptics.lightTick(view)
                                 collapseAllPills()
                                 onDeleteBlock?.invoke(blockToEdit!!)
@@ -860,18 +886,30 @@ fun BlockCreationScreen(
                                 imageVector = Icons.Rounded.Delete,
                                 contentDescription = "Delete Block",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .liquidPressContentTint(interactionSource = deleteBlockInteraction)
                             )
                         }
                     }
                 }
 
                 // Close X button
+                val closeBlockInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .liquidPressBloom(
+                            interactionSource = closeBlockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = true
+                        )
                         .clip(CircleShape)
-                        .clickable {
+                        .clickable(
+                            interactionSource = closeBlockInteraction,
+                            indication = null
+                        ) {
                             TactileHaptics.lightTick(view)
                             collapseAllPills()
                             onDismiss()
@@ -891,7 +929,9 @@ fun BlockCreationScreen(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
                             tint = AppTheme.secondaryText,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .liquidPressContentTint(interactionSource = closeBlockInteraction)
                         )
                     }
                 }
@@ -1150,14 +1190,22 @@ fun AppSelectionDialog(
 
                 if (isMultiSelect) {
                     Spacer(modifier = Modifier.height(18.dp))
+                    val appPickerDoneInteraction = remember { MutableInteractionSource() }
                     Button(
                         onClick = {
                             TactileHaptics.doubleTick(view)
                             onConfirm(selectedPackages.toList())
                         },
+                        interactionSource = appPickerDoneInteraction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
+                            .liquidPressBloom(
+                                interactionSource = appPickerDoneInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.06f,
+                                consumeDragInsideDetach = true
+                            )
                             .testTag("app_picker_done_button"),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -1170,7 +1218,11 @@ fun AppSelectionDialog(
                             fontSize = 15.sp,
                             fontFamily = AppTheme.fontFamily,
                             fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = "tnum")
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.liquidPressContentTint(
+                                interactionSource = appPickerDoneInteraction,
+                                activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                            )
                         )
                     }
                 }

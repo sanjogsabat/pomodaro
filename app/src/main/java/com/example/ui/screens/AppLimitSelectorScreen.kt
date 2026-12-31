@@ -72,6 +72,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import com.example.util.InstalledApp
 import com.example.util.InstalledAppsManager
@@ -154,20 +156,30 @@ fun AppLimitSelectorScreen(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val backBtnInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
                         onDismiss()
                     },
+                    interactionSource = backBtnInteraction,
                     modifier = Modifier
                         .size(48.dp)
+                        .liquidPressBloom(
+                            interactionSource = backBtnInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("app_limit_selector_back_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = AppTheme.primaryText,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier
+                            .size(22.dp)
+                            .liquidPressContentTint(interactionSource = backBtnInteraction)
                     )
                 }
 
@@ -354,17 +366,27 @@ private fun AppLimitSelectorRow(
         }
 
         // Right: Lock Icon (48dp touch target)
+        val rowLockInteraction = remember { MutableInteractionSource() }
         IconButton(
             onClick = onLockClick,
+            interactionSource = rowLockInteraction,
             modifier = Modifier
                 .size(48.dp)
+                .liquidPressBloom(
+                    interactionSource = rowLockInteraction,
+                    shape = CircleShape,
+                    expandAmount = 0.08f,
+                    consumeDragInsideDetach = false
+                )
                 .testTag("app_limit_lock_${app.packageName}")
         ) {
             Icon(
                 imageVector = Icons.Default.Lock,
                 contentDescription = "Set daily limit for ${app.name}",
                 tint = if (existingLimitMillis != null) AppTheme.primaryText else AppTheme.secondaryText,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier
+                    .size(20.dp)
+                    .liquidPressContentTint(interactionSource = rowLockInteraction)
             )
         }
     }
@@ -482,12 +504,21 @@ fun SetLimitTimeDialog(
                         modifier = Modifier.testTag("set_limit_dialog_title")
                     )
 
+                    val closeDialogInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = {
                             TactileHaptics.lightTick(view)
                             onDismiss()
                         },
-                        modifier = Modifier.testTag("set_limit_dialog_close_button")
+                        interactionSource = closeDialogInteraction,
+                        modifier = Modifier
+                            .liquidPressBloom(
+                                interactionSource = closeDialogInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.08f,
+                                consumeDragInsideDetach = true
+                            )
+                            .testTag("set_limit_dialog_close_button")
                     ) {
                         Box(
                             modifier = Modifier
@@ -501,7 +532,9 @@ fun SetLimitTimeDialog(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .liquidPressContentTint(interactionSource = closeDialogInteraction)
                             )
                         }
                     }
@@ -529,12 +562,16 @@ fun SetLimitTimeDialog(
                     presets.forEach { (presetMinutes, label) ->
                         val isSelected = selectedPresetMinutes == presetMinutes ||
                             (isManualActive && effectiveTotalMinutes == presetMinutes)
+                        val presetInteraction = remember(presetMinutes) { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = presetInteraction,
+                                    indication = null
+                                ) {
                                     TactileHaptics.lightTick(view)
                                     selectedPresetMinutes = presetMinutes
                                     hoursInput = ""
@@ -548,6 +585,12 @@ fun SetLimitTimeDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(38.dp)
+                                    .liquidPressBloom(
+                                        interactionSource = presetInteraction,
+                                        shape = CircleShape,
+                                        expandAmount = 0.06f,
+                                        consumeDragInsideDetach = true
+                                    )
                                     .clip(CircleShape)
                                     .background(
                                         if (isSelected) AppTheme.primaryActionBg else AppTheme.iconBadgeBg
@@ -565,7 +608,15 @@ fun SetLimitTimeDialog(
                                     fontSize = 13.sp,
                                     fontFamily = AppTheme.fontFamily,
                                     fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.liquidPressContentTint(
+                                        interactionSource = presetInteraction,
+                                        activeColor = if (isSelected) {
+                                            if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                                        } else {
+                                            if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                                        }
+                                    )
                                 )
                             }
                         }
@@ -641,6 +692,7 @@ fun SetLimitTimeDialog(
 
                 // Action: Prominent "Done" button
                 val canSave = effectiveTotalMinutes > 0
+                val doneLimitInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         if (!canSave) return@Button
@@ -649,9 +701,17 @@ fun SetLimitTimeDialog(
                         onConfirm(durationMillis)
                     },
                     enabled = canSave,
+                    interactionSource = doneLimitInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .liquidPressBloom(
+                            interactionSource = doneLimitInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            enabled = canSave,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("set_limit_done_button"),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -665,7 +725,12 @@ fun SetLimitTimeDialog(
                         text = "Done",
                         fontSize = 15.sp,
                         fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = doneLimitInteraction,
+                            activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral,
+                            enabled = canSave
+                        )
                     )
                 }
             }

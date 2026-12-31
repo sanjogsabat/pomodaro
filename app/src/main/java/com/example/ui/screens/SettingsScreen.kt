@@ -6,14 +6,22 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,12 +44,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,21 +56,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.haptics.TactileHaptics
 import com.example.model.AmbientSound
 import com.example.model.TimerSettings
-import com.example.ui.components.monochromeSwitchColors
+import com.example.ui.components.Ios26LiquidGlassSwitch
+import com.example.ui.components.LiveAudioEqualizerGlyph
+import com.example.ui.components.MatteGlassSurface
+import com.example.ui.components.PrecisionRulerSlider
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -95,6 +109,20 @@ fun SettingsScreen(
     var ambientVolume by remember { mutableFloatStateOf(currentSettings.ambientVolume) }
 
     var showWidgetGallery by remember { mutableStateOf(false) }
+
+    // Smooth entry settle (paired with MainActivity's AnimatedVisibility)
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "settings_entry_alpha"
+    )
+    val contentShift by animateFloatAsState(
+        targetValue = if (entered) 0f else 1f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "settings_entry_shift"
+    )
 
     fun buildCurrentSettings(): TimerSettings {
         return TimerSettings(
@@ -150,8 +178,15 @@ fun SettingsScreen(
             .navigationBarsPadding()
             .testTag("settings_screen")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Minimal Header: Title left, circular hairline close button right
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    translationY = contentShift * (size.height / 14f)
+                }
+        ) {
+            // Minimal Header: Title left, 38dp matte-glass circular close button right (48dp touch target)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,39 +196,58 @@ fun SettingsScreen(
             ) {
                 Text(
                     text = "Settings",
-                    color = AppTheme.primaryText,
+                    color = AppTheme.accentAmberDeep,
                     fontSize = 26.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.5).sp
                 )
-                IconButton(
-                    onClick = {
-                        TactileHaptics.lightTick(view)
-                        persistSettings()
-                        onDismiss()
-                    },
-                    modifier = Modifier.testTag("close_settings_button")
+
+                val closeInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(
+                            interactionSource = closeInteraction,
+                            indication = null
+                        ) {
+                            TactileHaptics.lightTick(view)
+                            persistSettings()
+                            onDismiss()
+                        }
+                        .testTag("close_settings_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
+                    MatteGlassSurface(
+                        shape = CircleShape,
+                        backgroundColor = AppTheme.topBarButtonBg,
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(AppTheme.surfaceColor)
-                            .border(1.dp, AppTheme.cardBorder, CircleShape),
-                        contentAlignment = Alignment.Center
+                            .size(38.dp)
+                            .liquidPressBloom(
+                                interactionSource = closeInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.10f,
+                                consumeDragInsideDetach = true
+                            )
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Settings",
-                            tint = AppTheme.primaryText,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close Settings",
+                                tint = AppTheme.primaryText,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .liquidPressContentTint(interactionSource = closeInteraction)
+                            )
+                        }
                     }
                 }
             }
 
-            // Scrollable Grouped Content (auto-saves on every change; no bottom bar)
+            // Scrollable Grouped Content (auto-saves on every change)
             val scrollState = rememberScrollState()
             if (isLandscape) {
                 Row(
@@ -310,8 +364,8 @@ fun SettingsScreen(
 
         AnimatedVisibility(
             visible = showWidgetGallery,
-            enter = fadeIn() + slideInHorizontally { it / 4 },
-            exit = fadeOut() + slideOutHorizontally { it / 4 }
+            enter = fadeIn(tween(200)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+            exit = fadeOut(tween(180)) + slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 4 }
         ) {
             WidgetGalleryScreen(
                 isLandscape = isLandscape,
@@ -326,28 +380,12 @@ private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         color = AppTheme.secondaryText,
-        fontSize = 12.sp,
+        fontSize = 11.sp,
         fontFamily = AppTheme.fontFamily,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 1.4.sp,
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
     )
-}
-
-@Composable
-private fun GroupedSectionCard(
-    content: @Composable () -> Unit
-) {
-    val cardShape = RoundedCornerShape(24.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(AppTheme.surfaceColor)
-            .border(1.dp, AppTheme.cardBorder, cardShape)
-    ) {
-        content()
-    }
 }
 
 @Composable
@@ -356,8 +394,8 @@ private fun InternalDivider() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .height(1.dp)
-            .background(AppTheme.dividerColor)
+            .height(0.5.dp)
+            .background(AppTheme.hairlineDividerColor)
     )
 }
 
@@ -374,104 +412,51 @@ private fun TimersGroupCard(
 ) {
     Column {
         SettingsSectionHeader(title = "TIMERS")
-        GroupedSectionCard {
-            DurationSliderRow(
-                title = "Focus",
-                value = focusMins,
-                unit = "min",
-                range = 1f..120f,
-                onValueChange = onFocusChange,
-                testTag = "slider_focus"
-            )
-            InternalDivider()
-            DurationSliderRow(
-                title = "Short Break",
-                value = shortBreakMins,
-                unit = "min",
-                range = 1f..60f,
-                onValueChange = onShortBreakChange,
-                testTag = "slider_short_break"
-            )
-            InternalDivider()
-            DurationSliderRow(
-                title = "Long Break",
-                value = longBreakMins,
-                unit = "min",
-                range = 1f..60f,
-                onValueChange = onLongBreakChange,
-                testTag = "slider_long_break"
-            )
-            InternalDivider()
-            DurationSliderRow(
-                title = "Long Break Interval",
-                value = longInterval,
-                unit = if (longInterval == 1) "round" else "rounds",
-                range = 1f..12f,
-                onValueChange = onIntervalChange,
-                testTag = "slider_interval"
-            )
-        }
-    }
-}
-
-@Composable
-private fun DurationSliderRow(
-    title: String,
-    value: Int,
-    unit: String,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Int) -> Unit,
-    testTag: String
-) {
-    var previousInt by remember(value) { mutableIntStateOf(value) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                color = AppTheme.primaryText,
-                fontSize = 15.sp,
-                fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "$value $unit",
-                color = AppTheme.secondaryText,
-                fontSize = 14.sp,
-                fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Medium,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { floatVal ->
-                val newInt = kotlin.math.round(floatVal).toInt()
-                if (newInt != previousInt) {
-                    previousInt = newInt
-                    onValueChange(newInt)
-                }
-            },
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = AppTheme.primaryText,
-                activeTrackColor = AppTheme.primaryText,
-                inactiveTrackColor = AppTheme.sliderTrackInactive
-            ),
+        MatteGlassSurface(
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                PrecisionRulerSlider(
+                    title = "Focus",
+                    value = focusMins,
+                    unit = "min",
+                    valueRange = 1..120,
+                    onValueChange = onFocusChange,
+                    accentActiveTip = true,
+                    testTag = "slider_focus"
+                )
+                PrecisionRulerSlider(
+                    title = "Short Break",
+                    value = shortBreakMins,
+                    unit = "min",
+                    valueRange = 1..60,
+                    onValueChange = onShortBreakChange,
+                    testTag = "slider_short_break"
+                )
+                PrecisionRulerSlider(
+                    title = "Long Break",
+                    value = longBreakMins,
+                    unit = "min",
+                    valueRange = 1..60,
+                    onValueChange = onLongBreakChange,
+                    testTag = "slider_long_break"
+                )
+                PrecisionRulerSlider(
+                    title = "Long Break Interval",
+                    value = longInterval,
+                    unit = if (longInterval == 1) "round" else "rounds",
+                    valueRange = 1..12,
+                    onValueChange = onIntervalChange,
+                    testTag = "slider_interval"
+                )
+            }
+        }
     }
 }
 
@@ -490,46 +475,53 @@ private fun PreferencesGroupCard(
 ) {
     Column {
         SettingsSectionHeader(title = "PREFERENCES")
-        GroupedSectionCard {
-            PreferenceToggleRow(
-                title = "Pop-up Timer",
-                subtitle = "Floating mini clock over other apps",
-                checked = popUpTimer,
-                onCheckedChange = onPopUpChange,
-                testTag = "toggle_popup_timer"
-            )
-            InternalDivider()
-            PreferenceToggleRow(
-                title = "Keep Screen On",
-                subtitle = "Prevents screen from sleeping",
-                checked = keepScreenOn,
-                onCheckedChange = onKeepScreenOnChange,
-                testTag = "toggle_keep_screen_on"
-            )
-            InternalDivider()
-            PreferenceToggleRow(
-                title = "Power Save",
-                subtitle = "0.5 Hz refresh rate in immersive mode",
-                checked = powerSave,
-                onCheckedChange = onPowerSaveChange,
-                testTag = "toggle_power_save"
-            )
-            InternalDivider()
-            PreferenceToggleRow(
-                title = "Timer Notification",
-                subtitle = "Phone notification center alerts",
-                checked = notificationEnabled,
-                onCheckedChange = onNotificationChange,
-                testTag = "toggle_notification"
-            )
-            InternalDivider()
-            PreferenceToggleRow(
-                title = "Light Mode",
-                subtitle = "Clean light theme appearance",
-                checked = lightMode,
-                onCheckedChange = onLightModeChange,
-                testTag = "toggle_light_mode"
-            )
+        MatteGlassSurface(
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PreferenceToggleRow(
+                    title = "Pop-up Timer",
+                    subtitle = "Floating mini clock over other apps",
+                    checked = popUpTimer,
+                    onCheckedChange = onPopUpChange,
+                    showActiveAccentDot = true,
+                    testTag = "toggle_popup_timer"
+                )
+                InternalDivider()
+                PreferenceToggleRow(
+                    title = "Keep Screen On",
+                    subtitle = "Prevents screen from sleeping",
+                    checked = keepScreenOn,
+                    onCheckedChange = onKeepScreenOnChange,
+                    testTag = "toggle_keep_screen_on"
+                )
+                InternalDivider()
+                PreferenceToggleRow(
+                    title = "Power Save",
+                    subtitle = "0.5 Hz refresh rate in immersive mode",
+                    checked = powerSave,
+                    onCheckedChange = onPowerSaveChange,
+                    showActiveAccentDot = true,
+                    testTag = "toggle_power_save"
+                )
+                InternalDivider()
+                PreferenceToggleRow(
+                    title = "Timer Notification",
+                    subtitle = "Phone notification center alerts",
+                    checked = notificationEnabled,
+                    onCheckedChange = onNotificationChange,
+                    testTag = "toggle_notification"
+                )
+                InternalDivider()
+                PreferenceToggleRow(
+                    title = "Light Mode",
+                    subtitle = "Clean light theme appearance",
+                    checked = lightMode,
+                    onCheckedChange = onLightModeChange,
+                    testTag = "toggle_light_mode"
+                )
+            }
         }
     }
 }
@@ -540,18 +532,26 @@ private fun PreferenceToggleRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    showActiveAccentDot: Boolean = false,
     testTag: String
 ) {
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .liquidPressBloom(
+                interactionSource = rowInteraction,
+                shape = RoundedCornerShape(16.dp),
+                expandAmount = 0.025f,
+                enableStretch = false
+            )
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = rowInteraction,
                 indication = null
             ) {
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -562,13 +562,32 @@ private fun PreferenceToggleRow(
                 .padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = title,
-                color = AppTheme.primaryText,
-                fontSize = 15.sp,
-                fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Medium
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = AppTheme.primaryText,
+                    fontSize = 15.sp,
+                    fontFamily = AppTheme.fontFamily,
+                    fontWeight = FontWeight.Medium
+                )
+                if (showActiveAccentDot) {
+                    AnimatedVisibility(
+                        visible = checked,
+                        enter = fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 460f)),
+                        exit = fadeOut(tween(120)) + scaleOut(tween(120))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(AppTheme.accentAmber)
+                        )
+                    }
+                }
+            }
             Text(
                 text = subtitle,
                 color = AppTheme.secondaryText,
@@ -577,10 +596,11 @@ private fun PreferenceToggleRow(
                 fontWeight = FontWeight.Normal
             )
         }
-        Switch(
+
+        Ios26LiquidGlassSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = monochromeSwitchColors()
+            backdropColor = AppTheme.cardBackground
         )
     }
 }
@@ -593,43 +613,80 @@ private fun AmbientSoundSection(
     onSoundSelect: (AmbientSound) -> Unit,
     onVolumeChange: (Float) -> Unit
 ) {
-    Column {
+    val isPlaying = ambientSound != AmbientSound.OFF
+    var pressedSound by remember { mutableStateOf<AmbientSound?>(null) }
+
+    Column(
+        modifier = Modifier.zIndex(if (pressedSound != null) 2f else 0f)
+    ) {
         SettingsSectionHeader(title = "AMBIENT SOUND")
-        GroupedSectionCard {
+        MatteGlassSurface(
+            shape = RoundedCornerShape(22.dp),
+            clipContent = false,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(18.dp)
                     .testTag("ambient_sound_card")
             ) {
-                Text(
-                    text = "Background audio",
-                    color = AppTheme.primaryText,
-                    fontSize = 15.sp,
-                    fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Immersive soundscapes for deep focus",
-                    color = AppTheme.secondaryText,
-                    fontSize = 12.sp,
-                    fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Normal
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Background audio",
+                            color = AppTheme.primaryText,
+                            fontSize = 15.sp,
+                            fontFamily = AppTheme.fontFamily,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Immersive soundscapes for deep focus",
+                            color = AppTheme.secondaryText,
+                            fontSize = 12.sp,
+                            fontFamily = AppTheme.fontFamily,
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    LiveAudioEqualizerGlyph(isPlaying = isPlaying)
+                }
 
-                // Landscape: single horizontal row; Portrait: symmetrical 2x2 grid with 10dp spacing
+                Spacer(modifier = Modifier.height(14.dp))
+
                 if (isLandscape) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (pressedSound != null) 1f else 0f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AmbientSound.entries.forEach { sound ->
+                        AmbientSound.entries.forEachIndexed { idx, sound ->
+                            val pressedIdx = pressedSound?.let { AmbientSound.entries.indexOf(it) }
+                            val shadowDirX = when {
+                                pressedIdx == null || pressedIdx == idx -> 0.dp
+                                idx < pressedIdx -> (-3).dp
+                                else -> 3.dp
+                            }
                             AmbientSoundPill(
                                 sound = sound,
                                 isSelected = ambientSound == sound,
+                                isNeighborPressed = pressedSound != null && pressedSound != sound,
+                                shadowOffsetX = shadowDirX,
+                                shadowOffsetY = if (pressedSound != null && pressedSound != sound) 2.dp else 0.dp,
+                                onPressedChange = { pressed ->
+                                    if (pressed) pressedSound = sound
+                                    else if (pressedSound == sound) pressedSound = null
+                                },
                                 onClick = { onSoundSelect(sound) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -638,31 +695,77 @@ private fun AmbientSoundSection(
                 } else {
                     val topRow = AmbientSound.entries.take(2)
                     val bottomRow = AmbientSound.entries.drop(2).take(2)
+                    val topHasPressed = pressedSound != null && pressedSound in topRow
+                    val bottomHasPressed = pressedSound != null && pressedSound in bottomRow
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(0.dp) // 5dp + 5dp inner touch margins = 10dp visual gap
+                        verticalArrangement = Arrangement.spacedBy(0.dp) // inner 48dp target adds 5dp top/bottom -> 10dp visual gap
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .zIndex(if (topHasPressed) 1f else 0f),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            topRow.forEach { sound ->
+                            topRow.forEachIndexed { col, sound ->
+                                val pressed = pressedSound
+                                val neighbor = pressed != null && pressed != sound
+                                val pCol = pressed?.let { if (it in topRow) topRow.indexOf(it) else bottomRow.indexOf(it) }
+                                val shiftX = when {
+                                    !neighbor || pCol == null || pCol == col -> 0.dp
+                                    col < pCol -> (-3).dp
+                                    else -> 3.dp
+                                }
+                                val shiftY = when {
+                                    !neighbor -> 0.dp
+                                    bottomHasPressed -> (-2.5).dp
+                                    else -> 1.5.dp
+                                }
                                 AmbientSoundPill(
                                     sound = sound,
                                     isSelected = ambientSound == sound,
+                                    isNeighborPressed = neighbor,
+                                    shadowOffsetX = shiftX,
+                                    shadowOffsetY = shiftY,
+                                    onPressedChange = { isP ->
+                                        if (isP) pressedSound = sound
+                                        else if (pressedSound == sound) pressedSound = null
+                                    },
                                     onClick = { onSoundSelect(sound) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .zIndex(if (bottomHasPressed) 1f else 0f),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            bottomRow.forEach { sound ->
+                            bottomRow.forEachIndexed { col, sound ->
+                                val pressed = pressedSound
+                                val neighbor = pressed != null && pressed != sound
+                                val pCol = pressed?.let { if (it in topRow) topRow.indexOf(it) else bottomRow.indexOf(it) }
+                                val shiftX = when {
+                                    !neighbor || pCol == null || pCol == col -> 0.dp
+                                    col < pCol -> (-3).dp
+                                    else -> 3.dp
+                                }
+                                val shiftY = when {
+                                    !neighbor -> 0.dp
+                                    topHasPressed -> 3.dp
+                                    else -> 1.5.dp
+                                }
                                 AmbientSoundPill(
                                     sound = sound,
                                     isSelected = ambientSound == sound,
+                                    isNeighborPressed = neighbor,
+                                    shadowOffsetX = shiftX,
+                                    shadowOffsetY = shiftY,
+                                    onPressedChange = { isP ->
+                                        if (isP) pressedSound = sound
+                                        else if (pressedSound == sound) pressedSound = null
+                                    },
                                     onClick = { onSoundSelect(sound) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -671,41 +774,21 @@ private fun AmbientSoundSection(
                     }
                 }
 
-                // Volume Slider when active
-                if (ambientSound != AmbientSound.OFF) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Volume",
-                            color = AppTheme.secondaryText,
-                            fontSize = 13.sp,
-                            fontFamily = AppTheme.fontFamily,
-                            fontWeight = FontWeight.Normal
-                        )
-                        Text(
-                            text = "${(ambientVolume * 100).toInt()}%",
-                            color = AppTheme.primaryText,
-                            fontSize = 13.sp,
-                            fontFamily = AppTheme.fontFamily,
-                            fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = "tnum")
+                // Precision volume ruler when an active soundscape is playing
+                AnimatedVisibility(visible = isPlaying) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        PrecisionRulerSlider(
+                            title = "Volume",
+                            value = (ambientVolume * 100f).roundToInt().coerceIn(0, 100),
+                            unit = "%",
+                            valueRange = 0..100,
+                            onValueChange = { pct -> onVolumeChange(pct / 100f) },
+                            accentActiveTip = true,
+                            tickCount = 24,
+                            testTag = "ambient_volume_slider"
                         )
                     }
-                    Slider(
-                        value = ambientVolume,
-                        onValueChange = onVolumeChange,
-                        valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = AppTheme.primaryText,
-                            activeTrackColor = AppTheme.primaryText,
-                            inactiveTrackColor = AppTheme.sliderTrackInactive
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
@@ -716,40 +799,101 @@ private fun AmbientSoundSection(
 private fun AmbientSoundPill(
     sound: AmbientSound,
     isSelected: Boolean,
+    isNeighborPressed: Boolean,
+    shadowOffsetX: Dp,
+    shadowOffsetY: Dp,
+    onPressedChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val btnBg = if (isSelected) AppTheme.primaryActionBg else AppTheme.iconBadgeBg
-    val btnBorder = if (isSelected) AppTheme.primaryActionBg else AppTheme.cardBorder
-    val textColor = if (isSelected) AppTheme.primaryActionContent else AppTheme.secondaryText
+    val isOff = sound == AmbientSound.OFF
+    val isLight = AppTheme.isLight
+
+    val targetBg = when {
+        isSelected -> AppTheme.accentAmber
+        else -> if (isLight) Color(0xFFEAEAEF) else Color(0xFF1A1A1E)
+    }
+    val targetBorder = when {
+        isSelected -> AppTheme.accentAmber
+        else -> if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
+    }
+    val targetText = when {
+        isSelected -> AppTheme.primaryActionContent
+        else -> AppTheme.secondaryText
+    }
+
+    val btnBg by animateColorAsState(targetBg, tween(180), label = "sound_pill_bg")
+    val btnBorder by animateColorAsState(targetBorder, tween(180), label = "sound_pill_border")
+    val textColor by animateColorAsState(targetText, tween(180), label = "sound_pill_text")
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    LaunchedEffect(isPressed) {
+        onPressedChange(isPressed)
+    }
+
+    val neighborDepth by animateFloatAsState(
+        targetValue = if (isNeighborPressed) 0.54f else 0.24f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "sound_pill_depth_shadow"
+    )
 
     Box(
         modifier = modifier
+            .zIndex(if (isPressed) 2f else 0f)
             .height(48.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .testTag("ambient_btn_${sound.name.lowercase()}"),
         contentAlignment = Alignment.Center
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(38.dp)
+                .liquidPressBloom(
+                    interactionSource = interactionSource,
+                    shape = CircleShape,
+                    expandAmount = 0.075f,
+                    restingShadowIntensity = neighborDepth,
+                    shadowOffsetX = if (isPressed) 0.dp else shadowOffsetX,
+                    shadowOffsetY = if (isPressed) 0.dp else shadowOffsetY,
+                    enableStretch = false
+                )
                 .clip(CircleShape)
                 .background(btnBg)
                 .border(1.dp, btnBorder, CircleShape)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
+            if (isSelected && !isOff) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(AppTheme.primaryActionContent)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+            }
             Text(
                 text = sound.label,
                 color = textColor,
                 fontSize = 13.sp,
                 fontFamily = AppTheme.fontFamily,
-                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (!isSelected) {
+                    Modifier.liquidPressContentTint(interactionSource = interactionSource)
+                } else {
+                    Modifier
+                }
             )
         }
     }
@@ -759,31 +903,49 @@ private fun AmbientSoundPill(
 private fun WidgetsSectionCard(
     onOpenWidgets: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+
     Column {
         SettingsSectionHeader(title = stringResource(R.string.settings_widgets_section))
-        GroupedSectionCard {
+        MatteGlassSurface(
+            shape = RoundedCornerShape(22.dp),
+            clipContent = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidPressBloom(
+                    interactionSource = interactionSource,
+                    shape = RoundedCornerShape(22.dp),
+                    expandAmount = 0.035f,
+                    shadowCornerRadius = 22.dp,
+                    enableStretch = false
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onOpenWidgets
+                )
+                .testTag("settings_add_widgets_button")
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .clickable(onClick = onOpenWidgets)
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-                    .testTag("settings_add_widgets_button"),
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(AppTheme.iconBadgeBg)
-                        .border(1.dp, AppTheme.cardBorder, RoundedCornerShape(12.dp)),
+                        .background(AppTheme.recessedTrackColor)
+                        .border(1.dp, AppTheme.accentAmber, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Widgets,
                         contentDescription = null,
-                        tint = AppTheme.primaryText,
+                        tint = AppTheme.accentAmber,
                         modifier = Modifier.size(19.dp)
                     )
                 }

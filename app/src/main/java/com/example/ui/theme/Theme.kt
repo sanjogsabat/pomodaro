@@ -35,7 +35,24 @@ data class AppColors(
     val usageGreen: Color,
     val usageYellow: Color,
     val usageOrange: Color,
-    val usageRed: Color
+    val usageRed: Color,
+    val elevatedSurfaceColor: Color = Color(0xFF18181B),
+    val recessedTrackColor: Color = Color(0xFF1C1C20),
+    val secondaryBodyText: Color = Color(0xFFD1D1D6),
+    val hairlineDividerColor: Color = Color.White.copy(alpha = 0.06f),
+    val mutedTickColor: Color = Color(0xFF2C2C2E),
+    val glassBorderTopColor: Color = Color.White.copy(alpha = 0.14f),
+    val glassBorderBottomColor: Color = Color.White.copy(alpha = 0.06f),
+    val accentAmber: Color = Color(0xFFF2A365),
+    val accentAmberDeep: Color = Color(0xFFC9824C),
+    val accentCoral: Color = Color(0xFFE86F51),
+    val dockActiveRimColor: Color = Color.White.copy(alpha = 0.12f),
+    val dockInactiveIconColor: Color = Color(0xFF7C7C82),
+    val switchTrackOffColor: Color = Color(0xFF26262A),
+    val switchThumbOffColor: Color = Color(0xFF8E8E93),
+    val switchThumbOnColor: Color = Color(0xFF000000),
+    val widgetTrayBgColor: Color = Color(0xFF0B0B0D),
+    val widgetTrayBorderColor: Color = Color.White.copy(alpha = 0.08f)
 ) {
     val background: Color get() = canvasColor
     val surface: Color get() = surfaceColor
@@ -44,20 +61,24 @@ data class AppColors(
     val textSecondary: Color get() = secondaryText
     val textMuted: Color get() = secondaryText
     val iconTint: Color get() = primaryText
-    val topBarButtonBg: Color get() = surfaceColor
+    val topBarButtonBg: Color get() = if (isLight) Color(0xFFF2F2F5) else Color(0xFF141417)
     val topBarButtonBorder: Color get() = cardBorder
-    val controlPillBg: Color get() = surfaceColor
+    val controlPillBg: Color get() = if (isLight) Color(0xFFF2F2F5) else Color(0xFF141417)
     val controlPillBorder: Color get() = cardBorder
-    val dockCapsuleBg: Color get() = surfaceColor
-    val dockIconUnselected: Color get() = secondaryText
+    val dockCapsuleBg: Color get() = if (isLight) Color(0xFFF5F5F8).copy(alpha = 0.94f) else Color(0xFF141417).copy(alpha = 0.92f)
+    val dockIconUnselected: Color get() = dockInactiveIconColor
     val dockIconSelected: Color get() = primaryText
     val clockDigit: Color get() = primaryText
     val clockDigitDimmed: Color get() = secondaryText
     val doneButtonBg: Color get() = primaryActionBg
     val doneButtonText: Color get() = primaryActionContent
-    val dividerColor: Color get() = cardBorder
+    val dividerColor: Color get() = hairlineDividerColor
     val iconBadgeBg: Color get() = if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f)
 }
+
+// Restrained Refined Matte Glass warm amber-to-coral accent palette
+val ChronoAccentAmber = Color(0xFFF2A365)
+val ChronoAccentCoral = Color(0xFFE86F51)
 
 // Semantic progress & screen-time palette
 val SemanticGreen = Color(0xFF34C759)
@@ -108,13 +129,13 @@ val DarkAppColors = AppColors(
     secondaryText = Color(0xFF8E8E93),
     primaryActionBg = Color(0xFFFFFFFF),
     primaryActionContent = Color(0xFF000000),
-    cardBorder = Color.White.copy(alpha = 0.08f),
-    sliderTrackInactive = Color(0xFF242428),
+    cardBorder = Color.White.copy(alpha = 0.10f),
+    sliderTrackInactive = Color(0xFF1C1C20),
     splitFlapTopHalf = Color(0xFF1F1F25),
     splitFlapBottomHalf = Color(0xFF19191D),
     splitFlapCrease = Color(0xFF000000),
     splitFlapBorder = Color(0x14FFFFFF),
-    dockSliderBg = Color.White.copy(alpha = 0.14f),
+    dockSliderBg = Color(0xFF242429),
     progressBarTrack = Color.White.copy(alpha = 0.09f),
     selectedPillBg = Color(0xFF26262A),
     focusAccent = SemanticRed,
@@ -125,7 +146,24 @@ val DarkAppColors = AppColors(
     usageGreen = SemanticGreen,
     usageYellow = SemanticYellow,
     usageOrange = SemanticOrange,
-    usageRed = SemanticRed
+    usageRed = SemanticRed,
+    elevatedSurfaceColor = Color(0xFF18181B),
+    recessedTrackColor = Color(0xFF1C1C20),
+    secondaryBodyText = Color(0xFFD1D1D6),
+    hairlineDividerColor = Color.White.copy(alpha = 0.06f),
+    mutedTickColor = Color(0xFF2C2C2E),
+    glassBorderTopColor = Color.White.copy(alpha = 0.14f),
+    glassBorderBottomColor = Color.White.copy(alpha = 0.06f),
+    accentAmber = ChronoAccentAmber,
+    accentAmberDeep = Color(0xFFC9824C),
+    accentCoral = ChronoAccentCoral,
+    dockActiveRimColor = Color.White.copy(alpha = 0.12f),
+    dockInactiveIconColor = Color(0xFF7C7C82),
+    switchTrackOffColor = Color(0xFF26262A),
+    switchThumbOffColor = Color(0xFF8E8E93),
+    switchThumbOnColor = Color(0xFF000000),
+    widgetTrayBgColor = Color(0xFF0B0B0D),
+    widgetTrayBorderColor = Color.White.copy(alpha = 0.08f)
 )
 
 val LightAppColors = AppColors(
@@ -137,7 +175,7 @@ val LightAppColors = AppColors(
     primaryActionBg = Color(0xFF111111),
     primaryActionContent = Color(0xFFFFFFFF),
     cardBorder = Color.Black.copy(alpha = 0.08f),
-    sliderTrackInactive = Color(0xFFDCDCE1),
+    sliderTrackInactive = Color(0xFFE4E4E9),
     splitFlapTopHalf = Color(0xFFDADAE0),
     splitFlapBottomHalf = Color(0xFFD2D2D9),
     splitFlapCrease = Color(0xFFB4B4BE),
@@ -153,7 +191,24 @@ val LightAppColors = AppColors(
     usageGreen = SemanticGreen,
     usageYellow = SemanticYellow,
     usageOrange = SemanticOrange,
-    usageRed = SemanticRed
+    usageRed = SemanticRed,
+    elevatedSurfaceColor = Color(0xFFFFFFFF),
+    recessedTrackColor = Color(0xFFE6E6EC),
+    secondaryBodyText = Color(0xFF3A3A40),
+    hairlineDividerColor = Color.Black.copy(alpha = 0.07f),
+    mutedTickColor = Color(0xFFCFCFD6),
+    glassBorderTopColor = Color.Black.copy(alpha = 0.11f),
+    glassBorderBottomColor = Color.Black.copy(alpha = 0.05f),
+    accentAmber = Color(0xFFD97736),
+    accentAmberDeep = Color(0xFFB45F28),
+    accentCoral = Color(0xFFC94E32),
+    dockActiveRimColor = Color.Black.copy(alpha = 0.08f),
+    dockInactiveIconColor = Color(0xFF76767E),
+    switchTrackOffColor = Color(0xFFDDDDE3),
+    switchThumbOffColor = Color(0xFFFFFFFF),
+    switchThumbOnColor = Color(0xFFFFFFFF),
+    widgetTrayBgColor = Color(0xFFEAEAEF),
+    widgetTrayBorderColor = Color.Black.copy(alpha = 0.07f)
 )
 
 val LocalAppColors = staticCompositionLocalOf { DarkAppColors }
@@ -366,6 +421,74 @@ object AppTheme {
     val usageRed: Color
         @Composable
         get() = LocalAppColors.current.usageRed
+
+    val elevatedSurfaceColor: Color
+        @Composable
+        get() = LocalAppColors.current.elevatedSurfaceColor
+
+    val recessedTrackColor: Color
+        @Composable
+        get() = LocalAppColors.current.recessedTrackColor
+
+    val secondaryBodyText: Color
+        @Composable
+        get() = LocalAppColors.current.secondaryBodyText
+
+    val hairlineDividerColor: Color
+        @Composable
+        get() = LocalAppColors.current.hairlineDividerColor
+
+    val mutedTickColor: Color
+        @Composable
+        get() = LocalAppColors.current.mutedTickColor
+
+    val glassBorderTopColor: Color
+        @Composable
+        get() = LocalAppColors.current.glassBorderTopColor
+
+    val glassBorderBottomColor: Color
+        @Composable
+        get() = LocalAppColors.current.glassBorderBottomColor
+
+    val accentAmber: Color
+        @Composable
+        get() = LocalAppColors.current.accentAmber
+
+    val accentAmberDeep: Color
+        @Composable
+        get() = LocalAppColors.current.accentAmberDeep
+
+    val accentCoral: Color
+        @Composable
+        get() = LocalAppColors.current.accentCoral
+
+    val dockActiveRimColor: Color
+        @Composable
+        get() = LocalAppColors.current.dockActiveRimColor
+
+    val dockInactiveIconColor: Color
+        @Composable
+        get() = LocalAppColors.current.dockInactiveIconColor
+
+    val switchTrackOffColor: Color
+        @Composable
+        get() = LocalAppColors.current.switchTrackOffColor
+
+    val switchThumbOffColor: Color
+        @Composable
+        get() = LocalAppColors.current.switchThumbOffColor
+
+    val switchThumbOnColor: Color
+        @Composable
+        get() = LocalAppColors.current.switchThumbOnColor
+
+    val widgetTrayBgColor: Color
+        @Composable
+        get() = LocalAppColors.current.widgetTrayBgColor
+
+    val widgetTrayBorderColor: Color
+        @Composable
+        get() = LocalAppColors.current.widgetTrayBorderColor
 }
 
 private val DarkColorScheme = darkColorScheme(

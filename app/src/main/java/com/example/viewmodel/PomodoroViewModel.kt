@@ -608,6 +608,18 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         clearExpiredAppLimitLocks()
     }
 
+    fun onPointerDown() {
+        repository.onPointerDown()
+    }
+
+    fun onPointerUp() {
+        repository.onPointerUp()
+    }
+
+    fun setImmersiveEligible(eligible: Boolean) {
+        repository.setImmersiveEligible(eligible)
+    }
+
     fun onUserTap() {
         repository.userTappedScreen()
     }

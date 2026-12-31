@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -71,10 +75,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import com.example.ui.components.ImmersiveTransitionSpec
 import com.example.ui.components.LandscapeVerticalDockRail
+import com.example.ui.components.LiquidMotionSpecs
 import com.example.ui.components.MagnifierGlassBottomDock
+import com.example.ui.components.immersiveSineInOut
 import com.example.ui.screens.AnalyticsWindow
 import com.example.ui.screens.MainClockScreen
 import com.example.ui.screens.SettingsScreen
@@ -90,12 +99,14 @@ import com.example.widget.WidgetDeepLink
 import com.example.widget.WidgetUpdateManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: PomodoroViewModel by viewModels()
     private val packageChangeReceiver = PackageChangeReceiver()
     private val pendingDeepLink = MutableStateFlow<WidgetDeepLink?>(null)
+    private val hasWindowFocusState = MutableStateFlow(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,10 +130,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by viewModel.settings.collectAsState()
             val deepLink by pendingDeepLink.collectAsState()
+            val hasWindowFocus by hasWindowFocusState.collectAsState()
             MyApplicationTheme(isLightMode = settings.lightModeEnabled) {
                 PomodoroApp(
                     viewModel = viewModel,
                     pendingDeepLink = deepLink,
+                    hasWindowFocus = hasWindowFocus,
                     onConsumeDeepLink = { pendingDeepLink.value = null },
                     onKeepScreenOnUpdated = { keepOn ->
                         if (keepOn) {
@@ -172,6 +185,33 @@ class MainActivity : ComponentActivity() {
         viewModel.onAppBackgrounded()
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        when (ev?.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> viewModel.onPointerDown()
+            MotionEvent.ACTION_MOVE -> viewModel.onUserTap()
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> viewModel.onPointerUp()
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (ev.pointerCount <= 1) viewModel.onPointerUp()
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        viewModel.onUserTap()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        hasWindowFocusState.value = hasFocus
+        if (!hasFocus) {
+            viewModel.onPointerUp()
+        }
+    }
+
     override fun onDestroy() {
         try {
             unregisterReceiver(packageChangeReceiver)
@@ -184,6 +224,7 @@ class MainActivity : ComponentActivity() {
 fun PomodoroApp(
     viewModel: PomodoroViewModel,
     pendingDeepLink: WidgetDeepLink? = null,
+    hasWindowFocus: Boolean = true,
     onConsumeDeepLink: () -> Unit = {},
     onKeepScreenOnUpdated: (Boolean) -> Unit
 ) {
@@ -200,8 +241,14 @@ fun PomodoroApp(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    // Immersive Mode System UI (Hide status & navigation bars)
-    val isImmersive = timerState.isImmersiveDimmed
+    var currentWindow by rememberSaveable { mutableIntStateOf(0) }
+    val isImmersiveEligible = currentWindow == 0 && !isSettingsOpen && !isThemeModalOpen && hasWindowFocus
+    LaunchedEffect(isImmersiveEligible) {
+        viewModel.setImmersiveEligible(isImmersiveEligible)
+    }
+
+    // Immersive Mode System UI (Hide status & navigation bars ONLY on eligible idle Clock view)
+    val isImmersive = isImmersiveEligible && timerState.isImmersiveDimmed
     val activity = context as? ComponentActivity
     val insetsController: WindowInsetsControllerCompat? = remember(activity) {
         activity?.window?.let { window ->
@@ -299,12 +346,49 @@ fun PomodoroApp(
             .fillMaxSize()
             .background(AppTheme.background)
     ) {
-        var currentWindow by rememberSaveable { mutableIntStateOf(0) }
         val dockProgressAnimatable = remember { Animatable(currentWindow.toFloat()) }
-        var isDraggingDock by remember { mutableStateOf(false) }
+        var isSwipingPage by remember { mutableStateOf(false) }
         val coroutineScope = rememberCoroutineScope()
         val snapEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-        val isImmersiveClockMode = currentWindow == 0 && timerState.isImmersiveDimmed
+        val isImmersiveClockMode = isImmersiveEligible && timerState.isImmersiveDimmed
+
+        // Zero-recomposition State objects for Top Theme Button <-> ThemeSelectorModal liquid morph.
+        // Reading .value ONLY inside graphicsLayer / derivedStateOf keeps ALL 3 windows at locked 120Hz.
+        var themeButtonBounds by remember { mutableStateOf<Rect?>(null) }
+        val themeXState = animateFloatAsState(
+            targetValue = if (isThemeModalOpen) 1f else 0f,
+            animationSpec = if (isThemeModalOpen) LiquidMotionSpecs.CardOpenX else LiquidMotionSpecs.CardCloseX,
+            label = "theme_modal_x_progress"
+        )
+        val themeYState = animateFloatAsState(
+            targetValue = if (isThemeModalOpen) 1f else 0f,
+            animationSpec = if (isThemeModalOpen) LiquidMotionSpecs.CardOpenY else LiquidMotionSpecs.CardCloseY,
+            label = "theme_modal_y_progress"
+        )
+        val themeContentState = animateFloatAsState(
+            targetValue = if (isThemeModalOpen) 1f else 0f,
+            animationSpec = if (isThemeModalOpen) {
+                LiquidMotionSpecs.ContentReveal
+            } else {
+                tween(durationMillis = 190, easing = easeInOutCubic)
+            },
+            label = "theme_modal_content_progress"
+        )
+        val showThemeOverlay by remember(isThemeModalOpen) {
+            derivedStateOf {
+                isThemeModalOpen ||
+                    themeXState.value > 0.004f ||
+                    themeYState.value > 0.004f ||
+                    themeContentState.value > 0.004f
+            }
+        }
+
+        // Single unified linear clock driving the two-stage progress bar, clock, controls, dock, and rail
+        // so forward and reverse transitions stay 100% synchronized and interrupt-safe at constant speed.
+        val immersiveMorphAnimatable = remember { Animatable(if (isImmersiveClockMode) 1f else 0f) }
+        val immersiveProgressProvider = remember(immersiveMorphAnimatable) {
+            { immersiveMorphAnimatable.value }
+        }
 
         // Keep horizontal portrait dock track aligned with currentWindow after rotating back from landscape
         LaunchedEffect(isLandscape) {
@@ -313,7 +397,7 @@ fun PomodoroApp(
 
         LaunchedEffect(isImmersiveClockMode) {
             if (isImmersiveClockMode) {
-                isDraggingDock = false
+                isSwipingPage = false
                 if (dockProgressAnimatable.value != 0f) {
                     dockProgressAnimatable.animateTo(
                         targetValue = 0f,
@@ -323,6 +407,18 @@ fun PomodoroApp(
                         )
                     )
                 }
+            }
+            val target = if (isImmersiveClockMode) 1f else 0f
+            val remaining = abs(target - immersiveMorphAnimatable.value)
+            if (remaining > 0.0005f) {
+                val durationMs = (remaining * ImmersiveTransitionSpec.DURATION_MS).toInt().coerceAtLeast(1)
+                immersiveMorphAnimatable.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(
+                        durationMillis = durationMs,
+                        easing = LinearEasing
+                    )
+                )
             }
         }
 
@@ -337,9 +433,9 @@ fun PomodoroApp(
             coroutineScope.launch {
                 dockProgressAnimatable.animateTo(
                     targetValue = targetTab.toFloat(),
-                    animationSpec = tween(
-                        durationMillis = 320,
-                        easing = snapEasing
+                    animationSpec = spring(
+                        dampingRatio = 0.74f,
+                        stiffness = 320f
                     )
                 )
             }
@@ -362,7 +458,9 @@ fun PomodoroApp(
         }
 
         val currentWindowState by rememberUpdatedState(currentWindow)
-        val dockProgress = dockProgressAnimatable.value
+        val dockProgressProvider = remember(dockProgressAnimatable) {
+            { dockProgressAnimatable.value }
+        }
 
         @Composable
         fun SwipeableWindowsTrack(
@@ -382,11 +480,11 @@ fun PomodoroApp(
                             if (isImmersiveClockMode) return@pointerInput
                             detectHorizontalDragGestures(
                                 onDragStart = {
-                                    isDraggingDock = true
+                                    isSwipingPage = true
                                     totalDragDistance = 0f
                                 },
                                 onDragEnd = {
-                                    isDraggingDock = false
+                                    isSwipingPage = false
                                     val swipeThreshold = screenWidthPx * 0.18f // Natural ~70dp flick threshold
                                     val activeWindow = currentWindowState
                                     val targetTab = when {
@@ -397,7 +495,7 @@ fun PomodoroApp(
                                     selectWindow(targetTab)
                                 },
                                 onDragCancel = {
-                                    isDraggingDock = false
+                                    isSwipingPage = false
                                     selectWindow(currentWindowState)
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
@@ -417,7 +515,7 @@ fun PomodoroApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                translationX = (0f - dockProgress) * screenWidthPx
+                                translationX = (0f - dockProgressAnimatable.value) * screenWidthPx
                             }
                     ) {
                         MainClockScreen(
@@ -431,7 +529,10 @@ fun PomodoroApp(
                             onCycleSoundMode = { viewModel.cycleSoundMode() },
                             onToggleAutoAdvance = { viewModel.toggleAutoAdvance() },
                             onOpenThemeSelector = { viewModel.openThemeModal() },
-                            onOpenSettings = { viewModel.openSettings() }
+                            onOpenSettings = { viewModel.openSettings() },
+                            immersiveProgressProvider = immersiveProgressProvider,
+                            onThemeButtonBoundsChanged = { themeButtonBounds = it },
+                            hideThemeButtonForOverlay = showThemeOverlay
                         )
                     }
 
@@ -440,7 +541,7 @@ fun PomodoroApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                translationX = (1f - dockProgress) * screenWidthPx
+                                translationX = (1f - dockProgressAnimatable.value) * screenWidthPx
                             }
                     ) {
                         TasksWindow(
@@ -468,7 +569,7 @@ fun PomodoroApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                translationX = (2f - dockProgress) * screenWidthPx
+                                translationX = (2f - dockProgressAnimatable.value) * screenWidthPx
                             }
                     ) {
                         AnalyticsWindow(
@@ -494,35 +595,25 @@ fun PomodoroApp(
         if (isLandscape) {
             // Shared Landscape Shell for ALL 3 windows (Focus, Execution, Insights):
             // Left floating vertical pill rail + swipeable horizontal 3-window track
-            val railAlpha by animateFloatAsState(
-                targetValue = if (isImmersiveClockMode) 0f else 1f,
-                animationSpec = tween(600, easing = easeInOutCubic),
-                label = "landscape_rail_alpha"
-            )
-            val railSlotWidth by animateDpAsState(
-                targetValue = if (isImmersiveClockMode) 0.dp else 72.dp,
-                animationSpec = tween(600, easing = easeInOutCubic),
-                label = "landscape_rail_width"
-            )
+            val railT = immersiveSineInOut(0f, ImmersiveTransitionSpec.RAIL_END, immersiveMorphAnimatable.value)
+            val railAlpha = (1f - railT).coerceIn(0f, 1f)
+            val railSlotWidth = 72.dp * (1f - railT)
 
             val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
-            val targetCutoutStart = if (isImmersiveClockMode) 0.dp else cutoutPadding.calculateLeftPadding(LayoutDirection.Ltr)
-            val targetCutoutEnd = if (isImmersiveClockMode) 0.dp else cutoutPadding.calculateRightPadding(LayoutDirection.Ltr)
-            val animatedCutoutStart by animateDpAsState(
-                targetValue = targetCutoutStart,
-                animationSpec = tween(600, easing = easeInOutCubic),
-                label = "landscape_cutout_start"
-            )
-            val animatedCutoutEnd by animateDpAsState(
-                targetValue = targetCutoutEnd,
-                animationSpec = tween(600, easing = easeInOutCubic),
-                label = "landscape_cutout_end"
-            )
+            val animatedCutoutStart = cutoutPadding.calculateLeftPadding(LayoutDirection.Ltr) * (1f - railT)
+            val animatedCutoutEnd = cutoutPadding.calculateRightPadding(LayoutDirection.Ltr) * (1f - railT)
 
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AppTheme.background)
+                    .graphicsLayer {
+                        val c = themeContentState.value.coerceIn(0f, 1.06f)
+                        val s = lerp(1f, 0.945f, c)
+                        scaleX = s
+                        scaleY = s
+                        alpha = lerp(1f, 0.74f, c.coerceIn(0f, 1f))
+                    }
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(start = animatedCutoutStart, end = animatedCutoutEnd)
@@ -565,25 +656,21 @@ fun PomodoroApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AppTheme.background)
+                    .graphicsLayer {
+                        val c = themeContentState.value.coerceIn(0f, 1.06f)
+                        val s = lerp(1f, 0.945f, c)
+                        scaleX = s
+                        scaleY = s
+                        alpha = lerp(1f, 0.74f, c.coerceIn(0f, 1f))
+                    }
             ) {
                 SwipeableWindowsTrack(
                     modifier = Modifier.fillMaxSize(),
                     bottomContentPadding = 96.dp
                 )
 
-                // Pinned Bottom Dock: In Window 0 during Immersive Mode, smoothly fades & slides down
-                val isAtWindow0 = dockProgress < 0.5f
-                val dockAlpha by animateFloatAsState(
-                    targetValue = if (isAtWindow0 && timerState.isImmersiveDimmed) 0f else 1f,
-                    animationSpec = tween(600, easing = easeInOutCubic),
-                    label = "dock_alpha"
-                )
-                val dockOffsetY by animateDpAsState(
-                    targetValue = if (isAtWindow0 && timerState.isImmersiveDimmed) 24.dp else 0.dp,
-                    animationSpec = tween(600, easing = easeInOutCubic),
-                    label = "dock_offset_y"
-                )
-
+                // Pinned Bottom Dock: Synchronized directly with ImmersiveTransitionSpec.CHROME_END
+                // so the dock clears before the bar drops (forward) and blooms underneath as it floats up (reverse).
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -591,14 +678,19 @@ fun PomodoroApp(
                         .navigationBarsPadding()
                         .padding(bottom = 16.dp)
                         .graphicsLayer {
-                            alpha = dockAlpha
-                            translationY = dockOffsetY.toPx()
+                            val chromeT = if (dockProgressAnimatable.value < 0.5f) {
+                                immersiveSineInOut(0f, ImmersiveTransitionSpec.CHROME_END, immersiveProgressProvider())
+                            } else {
+                                0f
+                            }
+                            alpha = (1f - chromeT).coerceIn(0f, 1f)
+                            translationY = 24.dp.toPx() * chromeT
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     MagnifierGlassBottomDock(
                         selectedTab = currentWindow,
-                        dockProgress = dockProgress,
+                        dockProgressProvider = dockProgressProvider,
                         enabled = !isImmersiveClockMode,
                         onSelectTab = { target -> selectWindow(target) },
                         onDragProgress = { progress ->
@@ -608,29 +700,25 @@ fun PomodoroApp(
                                 }
                             }
                         },
-                        onDragStateChanged = { dragging ->
-                            isDraggingDock = if (isImmersiveClockMode) false else dragging
-                        },
-                        onHapticFeedback = { TactileHaptics.lightTick(view) }
+                        onDragStateChanged = { /* Dock manages its own drag lifecycle internally */ },
+                        onHapticFeedback = { TactileHaptics.lightTick(view) },
+                        isExternallyDragging = isSwipingPage
                     )
                 }
             }
         }
 
-        // Theme Selector Modal with 250ms spring/cubic-bezier transition
-        AnimatedVisibility(
-            visible = isThemeModalOpen,
-            enter = fadeIn(animationSpec = tween(250, easing = easeInOutCubic)) +
-                    scaleIn(initialScale = 0.98f, animationSpec = tween(250, easing = easeInOutCubic)) +
-                    slideInVertically(initialOffsetY = { 24 }, animationSpec = tween(250, easing = easeInOutCubic)),
-            exit = fadeOut(animationSpec = tween(200, easing = easeInOutCubic)) +
-                    scaleOut(targetScale = 0.98f, animationSpec = tween(200, easing = easeInOutCubic)) +
-                    slideOutVertically(targetOffsetY = { 24 }, animationSpec = tween(200, easing = easeInOutCubic))
-        ) {
+        // Theme Selector Modal — anchored GPU Liquid Glass morph kept mounted until closing settles
+        if (showThemeOverlay) {
             ThemeSelectorModal(
                 selectedTheme = timerState.clockTheme,
                 onSelectTheme = { viewModel.selectTheme(it) },
-                onDismiss = { viewModel.closeThemeModal() }
+                onDismiss = { viewModel.closeThemeModal() },
+                isOpen = isThemeModalOpen,
+                anchorBounds = themeButtonBounds,
+                xProgressState = themeXState,
+                yProgressState = themeYState,
+                contentProgressState = themeContentState
             )
         }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -46,6 +47,8 @@ private const val EDITORIAL_ROW_GAP = 0.12f
 
 private const val WOODWARD_ROW_GAP = 0.10f
 private const val WIDE_TECHNO_ROW_GAP = 0.56f
+private const val WIDE_TECHNO_LANDSCAPE_SCALE_X = 0.90f
+private const val WIDE_TECHNO_LANDSCAPE_SCALE_Y = 1.44f
 private const val MINIMAL_ROW_GAP = 0.16f
 
 /**
@@ -97,7 +100,7 @@ fun rememberClockContentAspectRatio(
             }
             ClockTheme.WIDE_TECHNO -> {
                 if (isLandscape) {
-                    technoMetrics.rowAspectRatio("88:88")
+                    technoMetrics.rowAspectRatio("88:88") * (WIDE_TECHNO_LANDSCAPE_SCALE_X / WIDE_TECHNO_LANDSCAPE_SCALE_Y)
                 } else {
                     technoMetrics.rowAspectRatio("88") / (2f + WIDE_TECHNO_ROW_GAP)
                 }
@@ -201,17 +204,21 @@ fun MinimalDigitalClock(
                     )
                 }
                 ClockTheme.WIDE_TECHNO -> {
-                    val aspect = technoMetrics.rowAspectRatio("88:88")
-                    val digitH = minOf(availH, availW / aspect).coerceAtLeast(24f)
+                    val rawAspect = technoMetrics.rowAspectRatio("88:88")
+                    val visualAspect = rawAspect * (WIDE_TECHNO_LANDSCAPE_SCALE_X / WIDE_TECHNO_LANDSCAPE_SCALE_Y)
+                    val visualH = minOf(availH, availW / visualAspect).coerceAtLeast(24f)
+                    val digitH = (visualH / WIDE_TECHNO_LANDSCAPE_SCALE_Y).coerceAtLeast(16f)
                     TtfClockRow(
                         text = "$minStr:$secStr",
                         textColor = textColor,
                         heightDp = digitH.dp,
                         metrics = technoMetrics,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = 0.90f
-                            scaleY = 1.44f
-                        }
+                        modifier = Modifier
+                            .wrapContentSize(unbounded = true)
+                            .graphicsLayer {
+                                scaleX = WIDE_TECHNO_LANDSCAPE_SCALE_X
+                                scaleY = WIDE_TECHNO_LANDSCAPE_SCALE_Y
+                            }
                     )
                 }
                 else -> {

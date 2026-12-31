@@ -82,6 +82,9 @@ import com.example.data.AppLimitEntity
 import com.example.haptics.TactileHaptics
 import com.example.model.HeartState
 import com.example.repository.BlockRepository
+import com.example.ui.components.Ios26LiquidGlassSwitch
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.components.monochromeSwitchColors
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.SemanticRed
@@ -545,7 +548,7 @@ fun LimitCard(
 
             Spacer(modifier = Modifier.width(if (compact) 8.dp else 12.dp))
 
-            Switch(
+            Ios26LiquidGlassSwitch(
                 checked = entity.isActive,
                 onCheckedChange = { checked ->
                     TactileHaptics.lightTick(view)
@@ -555,7 +558,7 @@ fun LimitCard(
                         onToggleActive(checked)
                     }
                 },
-                colors = monochromeSwitchColors(),
+                backdropColor = AppTheme.surfaceColor,
                 modifier = Modifier.testTag("limit_switch_${entity.packageName}")
             )
         }
@@ -587,6 +590,7 @@ fun LimitCard(
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 val canInteractWithLock = isLocked || entity.isActive
+                val padlockInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
@@ -597,7 +601,16 @@ fun LimitCard(
                         }
                     },
                     enabled = canInteractWithLock,
-                    modifier = Modifier.testTag("limit_padlock_${entity.packageName}")
+                    interactionSource = padlockInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = padlockInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            enabled = canInteractWithLock,
+                            consumeDragInsideDetach = false
+                        )
+                        .testTag("limit_padlock_${entity.packageName}")
                 ) {
                     Box(
                         modifier = Modifier
@@ -616,11 +629,14 @@ fun LimitCard(
                                 else -> "Lock limit"
                             },
                             tint = if (isLocked) AppTheme.primaryText else AppTheme.secondaryText,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier
+                                .size(15.dp)
+                                .liquidPressContentTint(interactionSource = padlockInteraction, enabled = canInteractWithLock)
                         )
                     }
                 }
 
+                val deleteInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
@@ -630,13 +646,23 @@ fun LimitCard(
                             onDelete()
                         }
                     },
-                    modifier = Modifier.testTag("limit_delete_button_${entity.packageName}")
+                    interactionSource = deleteInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = deleteInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = false
+                        )
+                        .testTag("limit_delete_button_${entity.packageName}")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,
                         contentDescription = "Delete app limit",
                         tint = AppTheme.secondaryText.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .liquidPressContentTint(interactionSource = deleteInteraction)
                     )
                 }
             }
@@ -758,10 +784,20 @@ fun EmergencyUnlockLimitDialog(
                         )
                     }
 
-                    IconButton(onClick = {
-                        TactileHaptics.lightTick(view)
-                        onDismiss()
-                    }) {
+                    val closeLimitInteraction = remember { MutableInteractionSource() }
+                    IconButton(
+                        onClick = {
+                            TactileHaptics.lightTick(view)
+                            onDismiss()
+                        },
+                        interactionSource = closeLimitInteraction,
+                        modifier = Modifier.liquidPressBloom(
+                            interactionSource = closeLimitInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = true
+                        )
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
@@ -774,7 +810,9 @@ fun EmergencyUnlockLimitDialog(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .liquidPressContentTint(interactionSource = closeLimitInteraction)
                             )
                         }
                     }
@@ -807,15 +845,24 @@ fun EmergencyUnlockLimitDialog(
 
                 // Emergency Unlock Pill Button
                 val hasHearts = heartsRemaining > 0
+                val emergencyLimitInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.confirm(view)
                         onEmergencyUnlock()
                     },
                     enabled = hasHearts,
+                    interactionSource = emergencyLimitInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .liquidPressBloom(
+                            interactionSource = emergencyLimitInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            enabled = hasHearts,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("limits_emergency_unlock_button"),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -827,7 +874,12 @@ fun EmergencyUnlockLimitDialog(
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = emergencyLimitInteraction,
+                            activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral,
+                            enabled = hasHearts
+                        )
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Favorite,
@@ -861,14 +913,22 @@ fun EmergencyUnlockLimitDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val tempLimitInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.lightTick(view)
                         onTemporaryUnlock()
                     },
+                    interactionSource = tempLimitInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .liquidPressBloom(
+                            interactionSource = tempLimitInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            consumeDragInsideDetach = true
+                        )
                         .border(1.dp, AppTheme.cardBorder, CircleShape)
                         .testTag("limits_temporary_unlock_button"),
                     shape = CircleShape,
@@ -881,7 +941,8 @@ fun EmergencyUnlockLimitDialog(
                         text = "Temporary Unlock (5m)",
                         fontFamily = AppTheme.fontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        modifier = Modifier.liquidPressContentTint(interactionSource = tempLimitInteraction)
                     )
                 }
             }
@@ -957,12 +1018,21 @@ fun LimitLockConfigDialog(
                         modifier = Modifier.testTag("limit_lock_dialog_title")
                     )
 
+                    val closeLockConfigInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = {
                             TactileHaptics.lightTick(view)
                             onDismiss()
                         },
-                        modifier = Modifier.testTag("limit_lock_dialog_close_button")
+                        interactionSource = closeLockConfigInteraction,
+                        modifier = Modifier
+                            .liquidPressBloom(
+                                interactionSource = closeLockConfigInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.08f,
+                                consumeDragInsideDetach = true
+                            )
+                            .testTag("limit_lock_dialog_close_button")
                     ) {
                         Box(
                             modifier = Modifier
@@ -976,7 +1046,9 @@ fun LimitLockConfigDialog(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close",
                                 tint = AppTheme.secondaryText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .liquidPressContentTint(interactionSource = closeLockConfigInteraction)
                             )
                         }
                     }
@@ -1011,10 +1083,17 @@ fun LimitLockConfigDialog(
                 ) {
                     presets.forEach { hours ->
                         val isSelected = selectedPresetHours == hours && customDaysInput.isBlank()
+                        val chipInteraction = remember(hours) { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(40.dp)
+                                .liquidPressBloom(
+                                    interactionSource = chipInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.06f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
                                 .background(if (isSelected) AppTheme.primaryActionBg else AppTheme.iconBadgeBg)
                                 .border(
@@ -1022,7 +1101,10 @@ fun LimitLockConfigDialog(
                                     if (isSelected) AppTheme.primaryActionBg else AppTheme.cardBorder,
                                     CircleShape
                                 )
-                                .clickable {
+                                .clickable(
+                                    interactionSource = chipInteraction,
+                                    indication = null
+                                ) {
                                     TactileHaptics.lightTick(view)
                                     selectedPresetHours = hours
                                     customDaysInput = ""
@@ -1037,7 +1119,15 @@ fun LimitLockConfigDialog(
                                 fontSize = 13.sp,
                                 fontFamily = AppTheme.fontFamily,
                                 fontWeight = FontWeight.Medium,
-                                style = TextStyle(fontFeatureSettings = "tnum")
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.liquidPressContentTint(
+                                    interactionSource = chipInteraction,
+                                    activeColor = if (isSelected) {
+                                        if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                                    } else {
+                                        if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                                    }
+                                )
                             )
                         }
                     }
@@ -1076,6 +1166,7 @@ fun LimitLockConfigDialog(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
+                val doneLockLimitInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         TactileHaptics.doubleTick(view)
@@ -1088,9 +1179,16 @@ fun LimitLockConfigDialog(
                         val futureTimestamp = System.currentTimeMillis() + durationMillis
                         onConfirmLock(futureTimestamp)
                     },
+                    interactionSource = doneLockLimitInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .liquidPressBloom(
+                            interactionSource = doneLockLimitInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.06f,
+                            consumeDragInsideDetach = true
+                        )
                         .testTag("limit_lock_dialog_done_button"),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -1102,7 +1200,11 @@ fun LimitLockConfigDialog(
                         text = "Done",
                         fontSize = 15.sp,
                         fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = doneLockLimitInteraction,
+                            activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                        )
                     )
                 }
             }

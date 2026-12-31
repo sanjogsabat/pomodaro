@@ -76,6 +76,8 @@ import com.example.data.GoalDateUtils
 import com.example.data.GoalEntity
 import com.example.data.GoalLogEntity
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.SemanticRed
 
@@ -269,11 +271,12 @@ private fun CategoryFilterChip(
         AppTheme.secondaryText
     }
 
+    val chipInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .height(48.dp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = chipInteraction,
                 indication = null,
                 onClick = onClick
             )
@@ -282,6 +285,13 @@ private fun CategoryFilterChip(
     ) {
         Row(
             modifier = Modifier
+                .liquidPressBloom(
+                    interactionSource = chipInteraction,
+                    shape = RoundedCornerShape(12.dp),
+                    expandAmount = 0.06f,
+                    shadowCornerRadius = 12.dp,
+                    consumeDragInsideDetach = false
+                )
                 .clip(RoundedCornerShape(12.dp))
                 .background(bgColor)
                 .border(1.dp, borderColor, RoundedCornerShape(12.dp))
@@ -294,7 +304,12 @@ private fun CategoryFilterChip(
                     imageVector = GoalCatalog.categoryIcon(label),
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier
+                        .size(14.dp)
+                        .liquidPressContentTint(
+                            interactionSource = chipInteraction,
+                            activeColor = if (isSelected && !AppTheme.isLight) AppTheme.accentCoral else if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                        )
                 )
             }
             Text(
@@ -303,7 +318,11 @@ private fun CategoryFilterChip(
                 fontFamily = AppTheme.fontFamily,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.liquidPressContentTint(
+                    interactionSource = chipInteraction,
+                    activeColor = if (isSelected && !AppTheme.isLight) AppTheme.accentCoral else if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                )
             )
         }
     }
@@ -398,11 +417,12 @@ fun GoalHeatmapCard(
         val statusButtons: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Missed (X) button — 38.dp visual inside 48.dp touch target
+                val missedInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = missedInteraction,
                             indication = null
                         ) {
                             TactileHaptics.click(view)
@@ -424,6 +444,13 @@ fun GoalHeatmapCard(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
+                            .liquidPressBloom(
+                                interactionSource = missedInteraction,
+                                shape = RoundedCornerShape(12.dp),
+                                expandAmount = 0.09f,
+                                shadowCornerRadius = 12.dp,
+                                consumeDragInsideDetach = false
+                            )
                             .clip(RoundedCornerShape(12.dp))
                             .background(missedBg)
                             .border(1.dp, missedBorder, RoundedCornerShape(12.dp)),
@@ -433,17 +460,20 @@ fun GoalHeatmapCard(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = if (isMissedToday) "Clear missed status" else "Mark missed today",
                             tint = if (isMissedToday) goalColor else AppTheme.secondaryText,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .liquidPressContentTint(interactionSource = missedInteraction)
                         )
                     }
                 }
 
                 // Completed (Shield) button — 42.dp visual inside 48.dp touch target
+                val completeInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = completeInteraction,
                             indication = null
                         ) {
                             TactileHaptics.confirm(view)
@@ -469,6 +499,13 @@ fun GoalHeatmapCard(
                     Box(
                         modifier = Modifier
                             .size(42.dp)
+                            .liquidPressBloom(
+                                interactionSource = completeInteraction,
+                                shape = RoundedCornerShape(12.dp),
+                                expandAmount = 0.09f,
+                                shadowCornerRadius = 12.dp,
+                                consumeDragInsideDetach = false
+                            )
                             .clip(RoundedCornerShape(12.dp))
                             .background(shieldBg)
                             .border(1.dp, shieldBorder, RoundedCornerShape(12.dp)),
@@ -478,7 +515,12 @@ fun GoalHeatmapCard(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = if (isCompletedToday) "Clear completed status" else "Mark completed today",
                             tint = shieldTint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier
+                                .size(20.dp)
+                                .liquidPressContentTint(
+                                    interactionSource = completeInteraction,
+                                    activeColor = if (isCompletedToday) AppTheme.accentCoral else if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
+                                )
                         )
                     }
                 }
@@ -488,18 +530,29 @@ fun GoalHeatmapCard(
         val optionsMenuButton: @Composable () -> Unit = {
             // 3-dot Menu button (Edit & Delete ONLY)
             Box {
+                val menuBtnInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = {
                         TactileHaptics.lightTick(view)
                         menuExpanded = true
                     },
-                    modifier = Modifier.testTag("goal_menu_button_${goal.id}")
+                    interactionSource = menuBtnInteraction,
+                    modifier = Modifier
+                        .liquidPressBloom(
+                            interactionSource = menuBtnInteraction,
+                            shape = CircleShape,
+                            expandAmount = 0.08f,
+                            consumeDragInsideDetach = false
+                        )
+                        .testTag("goal_menu_button_${goal.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "Goal options",
                         tint = AppTheme.secondaryText,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier
+                            .size(20.dp)
+                            .liquidPressContentTint(interactionSource = menuBtnInteraction)
                     )
                 }
 

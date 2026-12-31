@@ -7,7 +7,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -21,11 +25,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -74,10 +85,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +99,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,6 +113,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -128,6 +145,12 @@ import com.example.util.hasOverlayPermission
 import com.example.util.hasUsageStatsPermission
 import com.example.util.openOverlayPermissionSettings
 import com.example.util.openUsageAccessSettings
+import com.example.ui.components.LiquidSegmentedTabsSlider
+import com.example.ui.components.SignatureGlowRange
+import com.example.ui.components.drawSignatureDockShadow
+import com.example.ui.components.drawSignatureOuterGlow
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CanvasPitchBlack
 import com.example.ui.theme.OutfitFontFamily
@@ -366,7 +389,7 @@ fun TasksWindow(
                         ) {
                             Text(
                                 text = "Execution",
-                                color = AppTheme.primaryText,
+                                color = AppTheme.accentAmberDeep,
                                 fontFamily = AppTheme.fontFamily,
                                 fontSize = 26.sp,
                                 fontWeight = FontWeight.Medium,
@@ -393,15 +416,22 @@ fun TasksWindow(
                             )
 
                             // Circular Google Account profile picture (right)
+                            val landscapeAvatarInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
                                     .size(40.dp)
+                                    .liquidPressBloom(
+                                        interactionSource = landscapeAvatarInteraction,
+                                        shape = CircleShape,
+                                        expandAmount = 0.10f,
+                                        consumeDragInsideDetach = true
+                                    )
                                     .clip(CircleShape)
                                     .background(AppTheme.surfaceColor)
                                     .border(1.dp, AppTheme.cardBorder, CircleShape)
                                     .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
+                                        interactionSource = landscapeAvatarInteraction,
                                         indication = null
                                     ) {
                                         if (!isSignedIn) {
@@ -434,24 +464,41 @@ fun TasksWindow(
                                         imageVector = Icons.Default.Person,
                                         contentDescription = "Account profile",
                                         tint = AppTheme.primaryText,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .liquidPressContentTint(interactionSource = landscapeAvatarInteraction)
                                     )
                                 }
                             }
                         }
 
                         // Compact 5-heart strip directly under the top bar for blocks
-                        if (activeTab == "blocks") {
-                            BatteryHeartsRow(heartState = heartState, verticalPadding = 6.dp)
-                            Spacer(modifier = Modifier.height(8.dp))
+                        AnimatedVisibility(
+                            visible = activeTab == "blocks",
+                            enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
+                                expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                            exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                shrinkVertically(tween(180, easing = FastOutSlowInEasing))
+                        ) {
+                            Column {
+                                BatteryHeartsRow(heartState = heartState, verticalPadding = 6.dp)
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
                         }
                     }
 
                     // Centered multi-select delete button when in multi-select mode
                     if (isMultiSelectMode && activeTab == "blocks") {
+                        val landscapeDeleteInteraction = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
+                                .liquidPressBloom(
+                                    interactionSource = landscapeDeleteInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.08f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
                                 .background(
                                     if (AppTheme.isLight) {
@@ -479,7 +526,10 @@ fun TasksWindow(
                                     },
                                     CircleShape
                                 )
-                                .clickable {
+                                .clickable(
+                                    interactionSource = landscapeDeleteInteraction,
+                                    indication = null
+                                ) {
                                     TactileHaptics.heavyClick(view)
                                     val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
                                     val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
@@ -498,95 +548,102 @@ fun TasksWindow(
                                 imageVector = Icons.Rounded.Delete,
                                 contentDescription = "Delete Selected Blocks",
                                 tint = AppTheme.primaryText,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .liquidPressContentTint(interactionSource = landscapeDeleteInteraction)
                             )
                         }
                     }
                 }
 
-                // Landscape tab contents
-                when (activeTab) {
-                    "blocks" -> {
-                        BlocksTabContent(
-                            blocks = blocks,
-                            heartState = heartState,
-                            isMultiSelectMode = isMultiSelectMode,
-                            selectedBlockIds = selectedBlockIds,
-                            onToggleSelectBlock = { id ->
-                                selectedBlockIds = if (selectedBlockIds.contains(id)) {
-                                    val remaining = selectedBlockIds - id
-                                    if (remaining.isEmpty()) isMultiSelectMode = false
-                                    remaining
-                                } else {
-                                    selectedBlockIds + id
-                                }
-                            },
-                            onEnterMultiSelect = { id ->
-                                isMultiSelectMode = true
-                                selectedBlockIds = setOf(id)
-                            },
-                            onUpdateBlock = { updatedBlock ->
-                                if (viewModel != null) {
-                                    viewModel.saveBlock(updatedBlock)
-                                } else {
-                                    blockRepository.updateBlock(updatedBlock)
-                                }
-                            },
-                            onDeleteBlock = { block ->
-                                if (viewModel != null) {
-                                    viewModel.removeBlock(block.id)
-                                } else {
-                                    blockRepository.removeBlock(block.id)
-                                }
-                            },
-                            onEditBlock = { block ->
-                                editingBlock = block
-                                showBlockCreation = true
-                            },
-                            onEmergencyUnlock = { block ->
-                                blockRepository.consumeHeart()
-                                blockRepository.updateBlock(block.copy(lockExpirationTimestamp = null))
-                            },
-                            onTemporaryUnlock = { block ->
-                                block.restrictedApps.forEach { pkg ->
-                                    if (viewModel != null) {
-                                        viewModel.activateTemporaryBypass(pkg)
+                // Landscape tab contents with Netflix-style page transition
+                ExecutionTabPageContent(
+                    activeTab = activeTab,
+                    modifier = Modifier.fillMaxSize()
+                ) { pageTab ->
+                    when (pageTab) {
+                        "blocks" -> {
+                            BlocksTabContent(
+                                blocks = blocks,
+                                heartState = heartState,
+                                isMultiSelectMode = isMultiSelectMode,
+                                selectedBlockIds = selectedBlockIds,
+                                onToggleSelectBlock = { id ->
+                                    selectedBlockIds = if (selectedBlockIds.contains(id)) {
+                                        val remaining = selectedBlockIds - id
+                                        if (remaining.isEmpty()) isMultiSelectMode = false
+                                        remaining
                                     } else {
-                                        blockRepository.activateTemporaryBypass(pkg)
+                                        selectedBlockIds + id
                                     }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            isLandscape = true
-                        )
-                    }
-                    "limits" -> {
-                        LimitsTabContent(
-                            viewModel = viewModel,
-                            modifier = Modifier.fillMaxSize(),
-                            isLandscape = true,
-                            pendingDeepLink = pendingDeepLink,
-                            onConsumeDeepLink = onConsumeDeepLink
-                        )
-                    }
-                    else -> {
-                        GoalsTabContent(
-                            goals = allGoals,
-                            logsByGoalId = goalLogsByGoalId,
-                            onMarkMissed = { goal ->
-                                handleToggleGoalStatus(goal, GoalLogEntity.STATUS_MISSED)
-                            },
-                            onMarkCompleted = { goal ->
-                                handleToggleGoalStatus(goal, GoalLogEntity.STATUS_COMPLETED)
-                            },
-                            onEditGoal = { goal ->
-                                editingGoal = goal
-                                showGoalEditor = true
-                            },
-                            onDeleteGoal = handleDeleteGoal,
-                            modifier = Modifier.fillMaxSize(),
-                            isLandscape = true
-                        )
+                                },
+                                onEnterMultiSelect = { id ->
+                                    isMultiSelectMode = true
+                                    selectedBlockIds = setOf(id)
+                                },
+                                onUpdateBlock = { updatedBlock ->
+                                    if (viewModel != null) {
+                                        viewModel.saveBlock(updatedBlock)
+                                    } else {
+                                        blockRepository.updateBlock(updatedBlock)
+                                    }
+                                },
+                                onDeleteBlock = { block ->
+                                    if (viewModel != null) {
+                                        viewModel.removeBlock(block.id)
+                                    } else {
+                                        blockRepository.removeBlock(block.id)
+                                    }
+                                },
+                                onEditBlock = { block ->
+                                    editingBlock = block
+                                    showBlockCreation = true
+                                },
+                                onEmergencyUnlock = { block ->
+                                    blockRepository.consumeHeart()
+                                    blockRepository.updateBlock(block.copy(lockExpirationTimestamp = null))
+                                },
+                                onTemporaryUnlock = { block ->
+                                    block.restrictedApps.forEach { pkg ->
+                                        if (viewModel != null) {
+                                            viewModel.activateTemporaryBypass(pkg)
+                                        } else {
+                                            blockRepository.activateTemporaryBypass(pkg)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                isLandscape = true
+                            )
+                        }
+                        "limits" -> {
+                            LimitsTabContent(
+                                viewModel = viewModel,
+                                modifier = Modifier.fillMaxSize(),
+                                isLandscape = true,
+                                pendingDeepLink = pendingDeepLink,
+                                onConsumeDeepLink = onConsumeDeepLink
+                            )
+                        }
+                        else -> {
+                            GoalsTabContent(
+                                goals = allGoals,
+                                logsByGoalId = goalLogsByGoalId,
+                                onMarkMissed = { goal ->
+                                    handleToggleGoalStatus(goal, GoalLogEntity.STATUS_MISSED)
+                                },
+                                onMarkCompleted = { goal ->
+                                    handleToggleGoalStatus(goal, GoalLogEntity.STATUS_COMPLETED)
+                                },
+                                onEditGoal = { goal ->
+                                    editingGoal = goal
+                                    showGoalEditor = true
+                                },
+                                onDeleteGoal = handleDeleteGoal,
+                                modifier = Modifier.fillMaxSize(),
+                                isLandscape = true
+                            )
+                        }
                     }
                 }
             }
@@ -626,7 +683,7 @@ fun TasksWindow(
                     ) {
                         Text(
                             text = "Execution",
-                            color = AppTheme.primaryText,
+                            color = AppTheme.accentAmberDeep,
                             fontFamily = AppTheme.fontFamily,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Medium,
@@ -635,14 +692,21 @@ fun TasksWindow(
                         )
 
                         // Circular Google Account profile picture
+                        val portraitAvatarInteraction = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
+                                .liquidPressBloom(
+                                    interactionSource = portraitAvatarInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.10f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
                                 .background(AppTheme.surfaceColor)
                                 .border(1.dp, AppTheme.cardBorder, CircleShape)
                                 .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = portraitAvatarInteraction,
                                     indication = null
                                 ) {
                                     if (!isSignedIn) {
@@ -675,7 +739,9 @@ fun TasksWindow(
                                     imageVector = Icons.Default.Person,
                                     contentDescription = "Account profile",
                                     tint = AppTheme.primaryText,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .liquidPressContentTint(interactionSource = portraitAvatarInteraction)
                                 )
                             }
                         }
@@ -707,16 +773,29 @@ fun TasksWindow(
                     }
 
                     // 3. 5-HEART BATTERY ROW (compact strip directly beneath segmented pill on Blocks)
-                    if (activeTab == "blocks") {
+                    AnimatedVisibility(
+                        visible = activeTab == "blocks",
+                        enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
+                            expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                            shrinkVertically(tween(180, easing = FastOutSlowInEasing))
+                    ) {
                         BatteryHeartsRow(heartState = heartState, verticalPadding = 8.dp)
                     }
                 }
 
                 // CENTERED 56.dp DUSTBIN BUTTON (Overlaid in center when in multi-select mode)
                 if (isMultiSelectMode && activeTab == "blocks") {
+                    val portraitDeleteInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(56.dp)
+                            .liquidPressBloom(
+                                interactionSource = portraitDeleteInteraction,
+                                shape = CircleShape,
+                                expandAmount = 0.08f,
+                                consumeDragInsideDetach = true
+                            )
                             .clip(CircleShape)
                             .background(
                                 if (AppTheme.isLight) {
@@ -744,7 +823,10 @@ fun TasksWindow(
                                 },
                                 CircleShape
                             )
-                            .clickable {
+                            .clickable(
+                                interactionSource = portraitDeleteInteraction,
+                                indication = null
+                            ) {
                                 TactileHaptics.heavyClick(view)
                                 val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
                                 val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
@@ -763,7 +845,9 @@ fun TasksWindow(
                             imageVector = Icons.Rounded.Delete,
                             contentDescription = "Delete Selected Blocks",
                             tint = AppTheme.primaryText,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier
+                                .size(26.dp)
+                                .liquidPressContentTint(interactionSource = portraitDeleteInteraction)
                         )
                     }
                 }
@@ -774,84 +858,89 @@ fun TasksWindow(
             }
 
             // ==========================================
-            // 3. PAGE CONTENT: "TASKS" OR "BLOCKS"
+            // 3. PAGE CONTENT: "GOALS", "BLOCKS", OR "LIMITS" (Netflix-style transition)
             // ==========================================
-            if (activeTab == "blocks") {
-                BlocksTabContent(
-                    blocks = blocks,
-                    heartState = heartState,
-                    isMultiSelectMode = isMultiSelectMode,
-                    selectedBlockIds = selectedBlockIds,
-                    onToggleSelectBlock = { id ->
-                        selectedBlockIds = if (selectedBlockIds.contains(id)) {
-                            val remaining = selectedBlockIds - id
-                            if (remaining.isEmpty()) isMultiSelectMode = false
-                            remaining
-                        } else {
-                            selectedBlockIds + id
-                        }
-                    },
-                    onEnterMultiSelect = { id ->
-                        isMultiSelectMode = true
-                        selectedBlockIds = setOf(id)
-                    },
-                    onUpdateBlock = { updatedBlock ->
-                        if (viewModel != null) {
-                            viewModel.saveBlock(updatedBlock)
-                        } else {
-                            blockRepository.updateBlock(updatedBlock)
-                        }
-                    },
-                    onDeleteBlock = { block ->
-                        if (viewModel != null) {
-                            viewModel.removeBlock(block.id)
-                        } else {
-                            blockRepository.removeBlock(block.id)
-                        }
-                    },
-                    onEditBlock = { block ->
-                        editingBlock = block
-                        showBlockCreation = true
-                    },
-                    onEmergencyUnlock = { block ->
-                        blockRepository.consumeHeart()
-                        blockRepository.updateBlock(block.copy(lockExpirationTimestamp = null))
-                    },
-                    onTemporaryUnlock = { block ->
-                        block.restrictedApps.forEach { pkg ->
-                            if (viewModel != null) {
-                                viewModel.activateTemporaryBypass(pkg)
+            ExecutionTabPageContent(
+                activeTab = activeTab,
+                modifier = Modifier.fillMaxSize()
+            ) { pageTab ->
+                if (pageTab == "blocks") {
+                    BlocksTabContent(
+                        blocks = blocks,
+                        heartState = heartState,
+                        isMultiSelectMode = isMultiSelectMode,
+                        selectedBlockIds = selectedBlockIds,
+                        onToggleSelectBlock = { id ->
+                            selectedBlockIds = if (selectedBlockIds.contains(id)) {
+                                val remaining = selectedBlockIds - id
+                                if (remaining.isEmpty()) isMultiSelectMode = false
+                                remaining
                             } else {
-                                blockRepository.activateTemporaryBypass(pkg)
+                                selectedBlockIds + id
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else if (activeTab == "limits") {
-                LimitsTabContent(
-                    viewModel = viewModel,
-                    modifier = Modifier.fillMaxSize(),
-                    pendingDeepLink = pendingDeepLink,
-                    onConsumeDeepLink = onConsumeDeepLink
-                )
-            } else {
-                GoalsTabContent(
-                    goals = allGoals,
-                    logsByGoalId = goalLogsByGoalId,
-                    onMarkMissed = { goal ->
-                        handleToggleGoalStatus(goal, GoalLogEntity.STATUS_MISSED)
-                    },
-                    onMarkCompleted = { goal ->
-                        handleToggleGoalStatus(goal, GoalLogEntity.STATUS_COMPLETED)
-                    },
-                    onEditGoal = { goal ->
-                        editingGoal = goal
-                        showGoalEditor = true
-                    },
-                    onDeleteGoal = handleDeleteGoal,
-                    modifier = Modifier.fillMaxSize()
-                )
+                        },
+                        onEnterMultiSelect = { id ->
+                            isMultiSelectMode = true
+                            selectedBlockIds = setOf(id)
+                        },
+                        onUpdateBlock = { updatedBlock ->
+                            if (viewModel != null) {
+                                viewModel.saveBlock(updatedBlock)
+                            } else {
+                                blockRepository.updateBlock(updatedBlock)
+                            }
+                        },
+                        onDeleteBlock = { block ->
+                            if (viewModel != null) {
+                                viewModel.removeBlock(block.id)
+                            } else {
+                                blockRepository.removeBlock(block.id)
+                            }
+                        },
+                        onEditBlock = { block ->
+                            editingBlock = block
+                            showBlockCreation = true
+                        },
+                        onEmergencyUnlock = { block ->
+                            blockRepository.consumeHeart()
+                            blockRepository.updateBlock(block.copy(lockExpirationTimestamp = null))
+                        },
+                        onTemporaryUnlock = { block ->
+                            block.restrictedApps.forEach { pkg ->
+                                if (viewModel != null) {
+                                    viewModel.activateTemporaryBypass(pkg)
+                                } else {
+                                    blockRepository.activateTemporaryBypass(pkg)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (pageTab == "limits") {
+                    LimitsTabContent(
+                        viewModel = viewModel,
+                        modifier = Modifier.fillMaxSize(),
+                        pendingDeepLink = pendingDeepLink,
+                        onConsumeDeepLink = onConsumeDeepLink
+                    )
+                } else {
+                    GoalsTabContent(
+                        goals = allGoals,
+                        logsByGoalId = goalLogsByGoalId,
+                        onMarkMissed = { goal ->
+                            handleToggleGoalStatus(goal, GoalLogEntity.STATUS_MISSED)
+                        },
+                        onMarkCompleted = { goal ->
+                            handleToggleGoalStatus(goal, GoalLogEntity.STATUS_COMPLETED)
+                        },
+                        onEditGoal = { goal ->
+                            editingGoal = goal
+                            showGoalEditor = true
+                        },
+                        onDeleteGoal = handleDeleteGoal,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
         }
@@ -875,7 +964,12 @@ fun TasksWindow(
                     bottom = if (isLandscape) 16.dp else 18.dp
                 )
                 .size(56.dp)
-                .scale(fabScale)
+                .liquidPressBloom(
+                    interactionSource = fabInteractionSource,
+                    shape = CircleShape,
+                    expandAmount = 0.08f,
+                    consumeDragInsideDetach = true
+                )
                 .clip(CircleShape)
                 .background(AppTheme.primaryActionBg)
                 .clickable(
@@ -904,7 +998,12 @@ fun TasksWindow(
                     else -> "Add Limit"
                 },
                 tint = AppTheme.primaryActionContent,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .liquidPressContentTint(
+                        interactionSource = fabInteractionSource,
+                        activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                    )
             )
         }
 
@@ -1105,8 +1204,75 @@ fun TasksWindow(
     }
 }
 
+private fun executionTabIndex(tab: String): Int = when (tab) {
+    "goals" -> 0
+    "blocks" -> 1
+    "limits" -> 2
+    else -> 0
+}
+
 /**
- * Unified segmented pill container for Execution tabs ("Tasks", "Blocks", "Limits").
+ * Netflix-style tab page transition for Window 2 (Execution page):
+ * Clear, silky two-beat cinema crossfade with `using null` SizeTransform so heavy
+ * LazyVerticalGrid tabs never trigger costly per-frame layout/clip passes.
+ */
+@Composable
+private fun ExecutionTabPageContent(
+    activeTab: String,
+    modifier: Modifier = Modifier,
+    content: @Composable (String) -> Unit
+) {
+    val exitEase = remember { CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f) }
+    val enterEase = remember { CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f) }
+
+    AnimatedContent(
+        targetState = activeTab,
+        modifier = modifier,
+        contentAlignment = Alignment.TopCenter,
+        transitionSpec = {
+            val forward = executionTabIndex(targetState) >= executionTabIndex(initialState)
+            val enterShift = { fullWidth: Int ->
+                val offset = (fullWidth * 0.09f).toInt()
+                if (forward) offset else -offset
+            }
+            val exitShift = { fullWidth: Int ->
+                val offset = (fullWidth * 0.07f).toInt()
+                if (forward) -offset else offset
+            }
+
+            ((fadeIn(animationSpec = tween(durationMillis = 270, delayMillis = 45, easing = enterEase)) +
+                scaleIn(
+                    initialScale = 0.93f,
+                    animationSpec = tween(durationMillis = 310, delayMillis = 35, easing = enterEase)
+                ) +
+                slideInHorizontally(
+                    initialOffsetX = enterShift,
+                    animationSpec = tween(durationMillis = 310, delayMillis = 35, easing = enterEase)
+                )) togetherWith
+                (fadeOut(animationSpec = tween(durationMillis = 170, easing = exitEase)) +
+                    scaleOut(
+                        targetScale = 0.93f,
+                        animationSpec = tween(durationMillis = 195, easing = exitEase)
+                    ) +
+                    slideOutHorizontally(
+                        targetOffsetX = exitShift,
+                        animationSpec = tween(durationMillis = 195, easing = exitEase)
+                    ))) using null
+        },
+        label = "execution_netflix_page_transition"
+    ) { pageTab ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { /* promotes page subtree to GPU layer during transitions */ }
+        ) {
+            content(pageTab)
+        }
+    }
+}
+
+/**
+ * Unified interactive segmented pill slider for Execution tabs ("Goals", "Blocks", "Limits").
  */
 @Composable
 private fun ExecutionSegmentedTabs(
@@ -1115,46 +1281,21 @@ private fun ExecutionSegmentedTabs(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    val tabs = listOf(
-        "goals" to "Goals",
-        "blocks" to "Blocks",
-        "limits" to "Limits"
-    )
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(AppTheme.surfaceColor)
-            .border(1.dp, AppTheme.cardBorder, CircleShape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        tabs.forEach { (key, label) ->
-            val isSelected = activeTab == key
-            Box(
-                modifier = Modifier
-                    .then(if (compact) Modifier else Modifier.weight(1f))
-                    .clip(CircleShape)
-                    .background(if (isSelected) AppTheme.selectedPillBg else Color.Transparent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onSelectTab(key) }
-                    .padding(horizontal = if (compact) 16.dp else 12.dp, vertical = if (compact) 7.dp else 9.dp)
-                    .testTag("tab_$key"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) AppTheme.primaryText else AppTheme.secondaryText,
-                    fontFamily = AppTheme.fontFamily,
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1
-                )
-            }
-        }
+    val tabs = remember {
+        listOf(
+            "goals" to "Goals",
+            "blocks" to "Blocks",
+            "limits" to "Limits"
+        )
     }
+    LiquidSegmentedTabsSlider(
+        tabs = tabs,
+        activeTabKey = activeTab,
+        onSelectTab = onSelectTab,
+        modifier = modifier,
+        compact = compact,
+        tabTagProvider = { key -> "tab_$key" }
+    )
 }
 
 /**
@@ -1422,11 +1563,21 @@ private fun TaskInputModal(
                         )
 
                         if (isEditing) {
+                            val deleteTaskInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .liquidPressBloom(
+                                        interactionSource = deleteTaskInteraction,
+                                        shape = CircleShape,
+                                        expandAmount = 0.08f,
+                                        consumeDragInsideDetach = true
+                                    )
                                     .clip(CircleShape)
-                                    .clickable {
+                                    .clickable(
+                                        interactionSource = deleteTaskInteraction,
+                                        indication = null
+                                    ) {
                                         onDelete()
                                     }
                                     .testTag("modal_delete_task_button"),
@@ -1436,7 +1587,9 @@ private fun TaskInputModal(
                                     imageVector = Icons.Rounded.Delete,
                                     contentDescription = "Delete task",
                                     tint = SemanticRed,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .liquidPressContentTint(interactionSource = deleteTaskInteraction)
                                 )
                             }
                         }
@@ -1479,6 +1632,7 @@ private fun TaskInputModal(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val cancelInteraction = remember { MutableInteractionSource() }
                         Text(
                             text = "Cancel",
                             color = AppTheme.secondaryText,
@@ -1486,22 +1640,42 @@ private fun TaskInputModal(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
+                                .liquidPressBloom(
+                                    interactionSource = cancelInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.06f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = cancelInteraction,
+                                    indication = null
+                                ) {
                                     TactileHaptics.lightTick(view)
                                     onDismiss()
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .liquidPressContentTint(interactionSource = cancelInteraction)
                                 .testTag("modal_cancel_button")
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))
 
+                        val saveInteraction = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
+                                .liquidPressBloom(
+                                    interactionSource = saveInteraction,
+                                    shape = CircleShape,
+                                    expandAmount = 0.06f,
+                                    consumeDragInsideDetach = true
+                                )
                                 .clip(CircleShape)
                                 .background(AppTheme.primaryActionBg)
-                                .clickable { onSave(text) }
+                                .clickable(
+                                    interactionSource = saveInteraction,
+                                    indication = null
+                                ) { onSave(text) }
                                 .padding(horizontal = 20.dp, vertical = 10.dp)
                                 .testTag("modal_save_button"),
                             contentAlignment = Alignment.Center
@@ -1511,7 +1685,11 @@ private fun TaskInputModal(
                                 color = AppTheme.primaryActionContent,
                                 fontFamily = AppTheme.fontFamily,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.liquidPressContentTint(
+                                    interactionSource = saveInteraction,
+                                    activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                                )
                             )
                         }
                     }

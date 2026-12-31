@@ -156,7 +156,7 @@ fun WeeklyScreenTimeGraphCard(
 
         Text(
             text = formatDurationMillis(state.dailyAverageMillis),
-            color = AppTheme.primaryText,
+            color = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber,
             fontFamily = AppTheme.fontFamily,
             fontSize = if (isCompact) 28.sp else 32.sp,
             fontWeight = FontWeight.Medium,
@@ -244,7 +244,7 @@ fun WeeklyScreenTimeGraphCard(
                     )
                     Text(
                         text = formatDurationMillis(selectedEntry.durationMillis),
-                        color = AppTheme.primaryText,
+                        color = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber,
                         fontFamily = AppTheme.fontFamily,
                         fontSize = if (isCompact) 12.sp else 13.sp,
                         fontWeight = FontWeight.Medium,

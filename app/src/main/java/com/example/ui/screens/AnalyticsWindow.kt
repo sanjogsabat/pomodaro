@@ -102,9 +102,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.haptics.TactileHaptics
+import com.example.ui.components.LiquidSegmentedTabsSlider
+import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CanvasPitchBlack
 import com.example.ui.theme.OutfitFontFamily
@@ -321,7 +325,7 @@ fun AnalyticsWindow(
                 ) {
                     Text(
                         text = "Insights",
-                        color = AppTheme.primaryText,
+                        color = AppTheme.accentAmberDeep,
                         fontFamily = AppTheme.fontFamily,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Medium,
@@ -329,84 +333,22 @@ fun AnalyticsWindow(
                         modifier = Modifier.testTag("insights_title")
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(AppTheme.surfaceColor)
-                            .border(1.dp, AppTheme.cardBorder, CircleShape)
-                            .padding(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val todayInteractionSource = remember { MutableInteractionSource() }
-                        val isTodayPressed by todayInteractionSource.collectIsPressedAsState()
-                        val todayTabScale by animateFloatAsState(
-                            targetValue = if (isTodayPressed) 1.06f else 1.0f,
-                            animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-                            label = "landscape_today_tab_scale"
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .scale(todayTabScale)
-                                .clip(CircleShape)
-                                .background(if (!isWeekSelected) AppTheme.selectedPillBg else Color.Transparent)
-                                .clickable(
-                                    interactionSource = todayInteractionSource,
-                                    indication = null
-                                ) {
-                                    if (isWeekSelected) {
-                                        TactileHaptics.lightTick(view)
-                                        selectInsightsTab(false)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                                .testTag("toggle_today"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Today",
-                                color = if (!isWeekSelected) AppTheme.primaryText else AppTheme.secondaryText,
-                                fontFamily = AppTheme.fontFamily,
-                                fontSize = 14.sp,
-                                fontWeight = if (!isWeekSelected) FontWeight.Medium else FontWeight.Normal
-                            )
-                        }
-
-                        val weekInteractionSource = remember { MutableInteractionSource() }
-                        val isWeekPressed by weekInteractionSource.collectIsPressedAsState()
-                        val weekTabScale by animateFloatAsState(
-                            targetValue = if (isWeekPressed) 1.06f else 1.0f,
-                            animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-                            label = "landscape_week_tab_scale"
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .scale(weekTabScale)
-                                .clip(CircleShape)
-                                .background(if (isWeekSelected) AppTheme.selectedPillBg else Color.Transparent)
-                                .clickable(
-                                    interactionSource = weekInteractionSource,
-                                    indication = null
-                                ) {
-                                    if (!isWeekSelected) {
-                                        TactileHaptics.lightTick(view)
-                                        selectInsightsTab(true)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                                .testTag("toggle_week"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Week",
-                                color = if (isWeekSelected) AppTheme.primaryText else AppTheme.secondaryText,
-                                fontFamily = AppTheme.fontFamily,
-                                fontSize = 14.sp,
-                                fontWeight = if (isWeekSelected) FontWeight.Medium else FontWeight.Normal
-                            )
-                        }
-                    }
+                    val insightsTabs = remember { listOf("today" to "Today", "week" to "Week") }
+                    LiquidSegmentedTabsSlider(
+                        tabs = insightsTabs,
+                        activeTabKey = if (isWeekSelected) "week" else "today",
+                        onSelectTab = { key ->
+                            val wantWeek = key == "week"
+                            if (wantWeek != isWeekSelected) {
+                                TactileHaptics.lightTick(view)
+                                selectInsightsTab(wantWeek)
+                            }
+                        },
+                        compact = true,
+                        horizontalTabPadding = 14.dp,
+                        verticalTabPadding = 6.dp,
+                        tabTagProvider = { key -> "toggle_$key" }
+                    )
                 }
 
                 PullToRefreshBox(
@@ -445,13 +387,23 @@ fun AnalyticsWindow(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 if (!hasPermission) {
+                                    val grantInteraction = remember { MutableInteractionSource() }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .liquidPressBloom(
+                                                interactionSource = grantInteraction,
+                                                shape = RoundedCornerShape(16.dp),
+                                                expandAmount = 0.03f,
+                                                shadowCornerRadius = 16.dp
+                                            )
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(AppTheme.surfaceColor)
                                             .border(1.dp, AppTheme.cardBorder, RoundedCornerShape(16.dp))
-                                            .clickable {
+                                            .clickable(
+                                                interactionSource = grantInteraction,
+                                                indication = null
+                                            ) {
                                                 try {
                                                     val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
                                                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -469,14 +421,17 @@ fun AnalyticsWindow(
                                             imageVector = Icons.Default.LockOpen,
                                             contentDescription = "Grant Access",
                                             tint = AppTheme.usageYellow,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .liquidPressContentTint(interactionSource = grantInteraction)
                                         )
                                         Text(
                                             text = "Grant Usage Access for real screen time",
                                             color = AppTheme.secondaryText,
                                             fontFamily = AppTheme.fontFamily,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Normal
+                                            fontWeight = FontWeight.Normal,
+                                            modifier = Modifier.liquidPressContentTint(interactionSource = grantInteraction)
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(10.dp))
@@ -581,13 +536,20 @@ fun AnalyticsWindow(
                                             modifier = Modifier.fillMaxWidth(),
                                             contentAlignment = Alignment.Center
                                         ) {
+                                            val showAllInteraction = remember { MutableInteractionSource() }
+                                            val showAllOrange = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
                                             Row(
                                                 modifier = Modifier
+                                                    .liquidPressBloom(
+                                                        interactionSource = showAllInteraction,
+                                                        shape = CircleShape,
+                                                        expandAmount = 0.06f
+                                                    )
                                                     .clip(CircleShape)
-                                                    .background(AppTheme.iconBadgeBg)
-                                                    .border(1.dp, AppTheme.cardBorder, CircleShape)
+                                                    .background(AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.10f else 0.12f))
+                                                    .border(1.dp, AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.55f else 0.45f), CircleShape)
                                                     .clickable(
-                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        interactionSource = showAllInteraction,
                                                         indication = null
                                                     ) {
                                                         TactileHaptics.lightTick(view)
@@ -600,7 +562,7 @@ fun AnalyticsWindow(
                                             ) {
                                                 Text(
                                                     text = if (showAllApps) "Show less" else "Show all",
-                                                    color = AppTheme.secondaryText,
+                                                    color = showAllOrange,
                                                     fontFamily = AppTheme.fontFamily,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium
@@ -608,7 +570,7 @@ fun AnalyticsWindow(
                                                 Icon(
                                                     imageVector = if (showAllApps) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                                     contentDescription = if (showAllApps) "Show less" else "Show all",
-                                                    tint = AppTheme.secondaryText,
+                                                    tint = showAllOrange,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
@@ -637,12 +599,22 @@ fun AnalyticsWindow(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 if (!hasPermission) {
+                                    val grantWeekInteraction = remember { MutableInteractionSource() }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .liquidPressBloom(
+                                                interactionSource = grantWeekInteraction,
+                                                shape = RoundedCornerShape(16.dp),
+                                                expandAmount = 0.03f,
+                                                shadowCornerRadius = 16.dp
+                                            )
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(AppTheme.surfaceColor)
-                                            .clickable {
+                                            .clickable(
+                                                interactionSource = grantWeekInteraction,
+                                                indication = null
+                                            ) {
                                                 try {
                                                     val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
                                                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -660,14 +632,17 @@ fun AnalyticsWindow(
                                             imageVector = Icons.Default.LockOpen,
                                             contentDescription = "Grant Access",
                                             tint = AppTheme.usageYellow,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .liquidPressContentTint(interactionSource = grantWeekInteraction)
                                         )
                                         Text(
                                             text = "Grant Usage Access for real screen time",
                                             color = AppTheme.secondaryText,
                                             fontFamily = AppTheme.fontFamily,
                                             fontSize = 11.sp,
-                                            fontWeight = AppTheme.adaptiveWeight(FontWeight.Medium)
+                                            fontWeight = AppTheme.adaptiveWeight(FontWeight.Medium),
+                                            modifier = Modifier.liquidPressContentTint(interactionSource = grantWeekInteraction)
                                         )
                                     }
                                 }
@@ -808,13 +783,20 @@ fun AnalyticsWindow(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 contentAlignment = Alignment.Center
                                             ) {
+                                                val showAllWeekInteraction = remember { MutableInteractionSource() }
+                                                val showAllOrange = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
                                                 Row(
                                                     modifier = Modifier
+                                                        .liquidPressBloom(
+                                                            interactionSource = showAllWeekInteraction,
+                                                            shape = CircleShape,
+                                                            expandAmount = 0.06f
+                                                        )
                                                         .clip(CircleShape)
-                                                        .background(AppTheme.iconBadgeBg)
-                                                        .border(1.dp, AppTheme.cardBorder, CircleShape)
+                                                        .background(AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.10f else 0.12f))
+                                                        .border(1.dp, AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.55f else 0.45f), CircleShape)
                                                         .clickable(
-                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            interactionSource = showAllWeekInteraction,
                                                             indication = null
                                                         ) {
                                                             TactileHaptics.lightTick(view)
@@ -827,7 +809,7 @@ fun AnalyticsWindow(
                                                 ) {
                                                     Text(
                                                         text = if (showAllApps) "Show less" else "Show all",
-                                                        color = AppTheme.secondaryText,
+                                                        color = showAllOrange,
                                                         fontFamily = AppTheme.fontFamily,
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.Medium
@@ -835,7 +817,7 @@ fun AnalyticsWindow(
                                                     Icon(
                                                         imageVector = if (showAllApps) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                                         contentDescription = if (showAllApps) "Show less" else "Show all",
-                                                        tint = AppTheme.secondaryText,
+                                                        tint = showAllOrange,
                                                         modifier = Modifier.size(14.dp)
                                                     )
                                                 }
@@ -915,13 +897,23 @@ fun AnalyticsWindow(
 
             // Subtle permission banner if usage access is not yet enabled
             if (!hasPermission) {
+                val grantPortraitInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .liquidPressBloom(
+                            interactionSource = grantPortraitInteraction,
+                            shape = RoundedCornerShape(18.dp),
+                            expandAmount = 0.03f,
+                            shadowCornerRadius = 18.dp
+                        )
                         .clip(RoundedCornerShape(18.dp))
                         .background(AppTheme.surfaceColor)
                         .border(1.dp, AppTheme.cardBorder, RoundedCornerShape(18.dp))
-                        .clickable {
+                        .clickable(
+                            interactionSource = grantPortraitInteraction,
+                            indication = null
+                        ) {
                             try {
                                 val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -940,14 +932,17 @@ fun AnalyticsWindow(
                         imageVector = Icons.Default.LockOpen,
                         contentDescription = "Grant Access",
                         tint = AppTheme.usageYellow,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier
+                            .size(16.dp)
+                            .liquidPressContentTint(interactionSource = grantPortraitInteraction)
                     )
                     Text(
                         text = "Grant Usage Access to view real screen time.",
                         color = AppTheme.secondaryText,
                         fontFamily = AppTheme.fontFamily,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal
+                        fontWeight = FontWeight.Normal,
+                        modifier = Modifier.liquidPressContentTint(interactionSource = grantPortraitInteraction)
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
@@ -1056,13 +1051,20 @@ fun AnalyticsWindow(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
+                            val showAllPortraitInteraction = remember { MutableInteractionSource() }
+                            val showAllOrange = if (AppTheme.isLight) AppTheme.accentAmberDeep else AppTheme.accentAmber
                             Row(
                                 modifier = Modifier
+                                    .liquidPressBloom(
+                                        interactionSource = showAllPortraitInteraction,
+                                        shape = CircleShape,
+                                        expandAmount = 0.06f
+                                    )
                                     .clip(CircleShape)
-                                    .background(AppTheme.iconBadgeBg)
-                                    .border(1.dp, AppTheme.cardBorder, CircleShape)
+                                    .background(AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.10f else 0.12f))
+                                    .border(1.dp, AppTheme.accentAmber.copy(alpha = if (AppTheme.isLight) 0.55f else 0.45f), CircleShape)
                                     .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
+                                        interactionSource = showAllPortraitInteraction,
                                         indication = null
                                     ) {
                                         TactileHaptics.lightTick(view)
@@ -1075,7 +1077,7 @@ fun AnalyticsWindow(
                             ) {
                                 Text(
                                     text = if (showAllApps) "Show less" else "Show all",
-                                    color = AppTheme.secondaryText,
+                                    color = showAllOrange,
                                     fontFamily = AppTheme.fontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -1083,7 +1085,7 @@ fun AnalyticsWindow(
                                 Icon(
                                     imageVector = if (showAllApps) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                     contentDescription = if (showAllApps) "Show less" else "Show all",
-                                    tint = AppTheme.secondaryText,
+                                    tint = showAllOrange,
                                     modifier = Modifier.size(14.dp)
                                 )
                             }
@@ -1180,7 +1182,7 @@ fun AnalyticsWindow(
         ) {
             Text(
                 text = "Insights",
-                color = AppTheme.primaryText,
+                color = AppTheme.accentAmberDeep,
                 fontFamily = AppTheme.fontFamily,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
@@ -1188,87 +1190,23 @@ fun AnalyticsWindow(
                 modifier = Modifier.testTag("insights_title")
             )
 
-            // Today / Week segmented pill toggle
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(AppTheme.surfaceColor)
-                    .border(1.dp, AppTheme.cardBorder, CircleShape)
-                    .padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Today segment
-                val todayInteractionSource = remember { MutableInteractionSource() }
-                val isTodayPressed by todayInteractionSource.collectIsPressedAsState()
-                val todayTabScale by animateFloatAsState(
-                    targetValue = if (isTodayPressed) 1.06f else 1.0f,
-                    animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-                    label = "today_tab_scale"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .scale(todayTabScale)
-                        .clip(CircleShape)
-                        .background(if (!isWeekSelected) AppTheme.selectedPillBg else Color.Transparent)
-                        .clickable(
-                            interactionSource = todayInteractionSource,
-                            indication = null
-                        ) {
-                            if (isWeekSelected) {
-                                TactileHaptics.lightTick(view)
-                                selectInsightsTab(false)
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
-                        .testTag("toggle_today"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Today",
-                        color = if (!isWeekSelected) AppTheme.primaryText else AppTheme.secondaryText,
-                        fontFamily = AppTheme.fontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = if (!isWeekSelected) FontWeight.Medium else FontWeight.Normal
-                    )
-                }
-
-                // Week segment
-                val weekInteractionSource = remember { MutableInteractionSource() }
-                val isWeekPressed by weekInteractionSource.collectIsPressedAsState()
-                val weekTabScale by animateFloatAsState(
-                    targetValue = if (isWeekPressed) 1.06f else 1.0f,
-                    animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-                    label = "week_tab_scale"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .scale(weekTabScale)
-                        .clip(CircleShape)
-                        .background(if (isWeekSelected) AppTheme.selectedPillBg else Color.Transparent)
-                        .clickable(
-                            interactionSource = weekInteractionSource,
-                            indication = null
-                        ) {
-                            if (!isWeekSelected) {
-                                TactileHaptics.lightTick(view)
-                                selectInsightsTab(true)
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 7.dp)
-                        .testTag("toggle_week"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Week",
-                        color = if (isWeekSelected) AppTheme.primaryText else AppTheme.secondaryText,
-                        fontFamily = AppTheme.fontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = if (isWeekSelected) FontWeight.Medium else FontWeight.Normal
-                    )
-                }
-            }
+            // Today / Week draggable segmented pill slider (exact match to Window 2)
+            val insightsTabs = remember { listOf("today" to "Today", "week" to "Week") }
+            LiquidSegmentedTabsSlider(
+                tabs = insightsTabs,
+                activeTabKey = if (isWeekSelected) "week" else "today",
+                onSelectTab = { key ->
+                    val wantWeek = key == "week"
+                    if (wantWeek != isWeekSelected) {
+                        TactileHaptics.lightTick(view)
+                        selectInsightsTab(wantWeek)
+                    }
+                },
+                compact = true,
+                horizontalTabPadding = 16.dp,
+                verticalTabPadding = 7.dp,
+                tabTagProvider = { key -> "toggle_$key" }
+            )
         }
     }
         }
