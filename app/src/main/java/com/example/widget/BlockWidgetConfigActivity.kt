@@ -7,12 +7,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,9 +43,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.example.MainActivity
 import com.example.repository.BlockRepository
+import com.example.ui.screens.BlockIconBadge
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.MyApplicationTheme
-import com.example.util.InstalledAppsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,17 +99,15 @@ class BlockWidgetConfigActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(blocks, key = { it.id }) { block ->
-                            val firstIcon = remember(block.restrictedApps) {
-                                block.restrictedApps.firstOrNull()?.let { pkg ->
-                                    InstalledAppsManager.getAppIcon(this@BlockWidgetConfigActivity, pkg)
-                                }
+                            val themeColor = remember(block.colorHex) {
+                                block.colorHex?.let { Color(it) } ?: Color(0xFFF2A365)
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(Color(0xFF121214))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(Color(0xFF141518))
+                                    .border(1.dp, themeColor.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
                                     .clickable(enabled = !isBinding) {
                                         isBinding = true
                                         val appContext = applicationContext
@@ -141,31 +136,14 @@ class BlockWidgetConfigActivity : ComponentActivity() {
                                     .testTag("widget_pick_block_${block.id}"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (firstIcon != null) {
-                                        Image(
-                                            bitmap = firstIcon,
-                                            contentDescription = block.name,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(RoundedCornerShape(5.dp))
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Apps,
-                                            contentDescription = null,
-                                            tint = AppTheme.secondaryText,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                                BlockIconBadge(
+                                    iconKey = block.iconKey,
+                                    isEmoji = block.isEmoji,
+                                    restrictedApps = block.restrictedApps,
+                                    themeColor = themeColor,
+                                    size = 40.dp,
+                                    cornerRadius = 12.dp
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -178,11 +156,19 @@ class BlockWidgetConfigActivity : ComponentActivity() {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     val count = block.restrictedApps.size
+                                    val goalCount = block.goals.size
+                                    val goalLabel = if (goalCount > 0) {
+                                        " · $goalCount ${if (goalCount == 1) "goal" else "goals"}"
+                                    } else {
+                                        ""
+                                    }
                                     Text(
-                                        text = "${if (block.isActive) "Active" else "Paused"} • $count ${if (count == 1) "app" else "apps"}",
+                                        text = "${if (block.isActive) "Active" else "Paused"} · $count ${if (count == 1) "app" else "apps"}$goalLabel",
                                         color = AppTheme.secondaryText,
                                         fontFamily = AppTheme.fontFamily,
-                                        fontSize = 12.sp
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Icon(

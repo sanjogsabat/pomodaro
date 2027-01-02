@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.SystemClock
 import com.example.audio.AmbientSoundEngine
 import com.example.data.AppDatabase
 import com.example.data.AppLimitDao
@@ -57,6 +58,15 @@ class PomodoroRepository(
     private var isPointerDown = false
     @Volatile
     private var isImmersiveEligible = true
+
+    // Wall-clock tracking & live Focus goal crediting
+    private var tickStartElapsedRealtimeMs: Long = 0L
+    private var phaseRemainingAtTickStart: Int = 0
+    private var focusElapsedAtTickStart: Int = 0
+    private var focusElapsedSecondsInCurrentSession: Int = 0
+    private var lastCreditedWholeMinute: Int = 0
+    private var focusSessionStartWallMillis: Long = 0L
+    private var focusSessionPlannedMinutes: Int = 0
 
     var onFocusSessionCompleted: ((Int) -> Unit)? = null
 
@@ -289,6 +299,8 @@ class PomodoroRepository(
 
     fun pause() {
         userTappedScreen()
+        syncWallClockFocusProgress()
+        tickStartElapsedRealtimeMs = 0L
         _timerState.update { it.copy(isRunning = false, isImmersiveDimmed = false) }
         soundEngine.setSound(AmbientSound.OFF, _settings.value.ambientVolume)
         tickerJob?.cancel()
@@ -301,12 +313,18 @@ class PomodoroRepository(
 
     fun skip() {
         userTappedScreen()
+        val curr = _timerState.value
+        if (curr.phase == PomodoroPhase.FOCUS) {
+            syncWallClockFocusProgress()
+            logAndResetCurrentFocusSession(isCompleted = false)
+        }
         recordCurrentSession()
         advanceToNextPhase(auto = false)
     }
 
     fun back() {
         userTappedScreen()
+        resetFocusSessionTrackers()
         if (sessionHistory.isNotEmpty()) {
             val prev = sessionHistory.removeAt(sessionHistory.lastIndex)
             _timerState.update {
@@ -330,6 +348,13 @@ class PomodoroRepository(
 
     fun end() {
         userTappedScreen()
+        val curr = _timerState.value
+        if (curr.phase == PomodoroPhase.FOCUS) {
+            syncWallClockFocusProgress()
+            logAndResetCurrentFocusSession(isCompleted = false)
+        } else {
+            resetFocusSessionTrackers()
+        }
         tickerJob?.cancel()
         autoDimJob?.cancel()
         soundEngine.setSound(AmbientSound.OFF, _settings.value.ambientVolume)
@@ -420,33 +445,125 @@ class PomodoroRepository(
 
     private fun startTicker() {
         tickerJob?.cancel()
+        val initialState = _timerState.value
+        tickStartElapsedRealtimeMs = SystemClock.elapsedRealtime()
+        phaseRemainingAtTickStart = initialState.remainingSeconds
+
+        if (initialState.phase == PomodoroPhase.FOCUS) {
+            if (focusSessionStartWallMillis == 0L) {
+                focusSessionStartWallMillis = System.currentTimeMillis()
+                focusSessionPlannedMinutes = (initialState.totalSeconds / 60).coerceAtLeast(1)
+            }
+            focusElapsedAtTickStart = focusElapsedSecondsInCurrentSession
+        }
+
         tickerJob = scope.launch {
             while (isActive && _timerState.value.isRunning) {
-                delay(1000)
+                delay(500)
                 val curr = _timerState.value
                 if (!curr.isRunning) break
 
-                if (curr.remainingSeconds > 1) {
-                    _timerState.update { it.copy(remainingSeconds = it.remainingSeconds - 1) }
-                } else {
-                    // Phase completed!
+                val elapsedSinceStartSec = ((SystemClock.elapsedRealtime() - tickStartElapsedRealtimeMs) / 1000L)
+                    .toInt()
+                    .coerceAtLeast(0)
+                val newRemaining = (phaseRemainingAtTickStart - elapsedSinceStartSec).coerceAtLeast(0)
+
+                if (curr.phase == PomodoroPhase.FOCUS) {
+                    focusElapsedSecondsInCurrentSession = focusElapsedAtTickStart + elapsedSinceStartSec
+                    creditElapsedWholeFocusMinutes()
+                }
+
+                if (newRemaining <= 0) {
                     _timerState.update { it.copy(remainingSeconds = 0) }
                     handlePhaseCompleted()
                     break
+                } else if (newRemaining != curr.remainingSeconds) {
+                    _timerState.update { it.copy(remainingSeconds = newRemaining) }
                 }
             }
         }
     }
 
+    private fun syncWallClockFocusProgress() {
+        val curr = _timerState.value
+        if (curr.phase != PomodoroPhase.FOCUS || !curr.isRunning || tickStartElapsedRealtimeMs <= 0L) {
+            return
+        }
+        val elapsedSinceStartSec = ((SystemClock.elapsedRealtime() - tickStartElapsedRealtimeMs) / 1000L)
+            .toInt()
+            .coerceAtLeast(0)
+        focusElapsedSecondsInCurrentSession = focusElapsedAtTickStart + elapsedSinceStartSec
+        creditElapsedWholeFocusMinutes()
+    }
+
+    private fun creditElapsedWholeFocusMinutes() {
+        val wholeMinutes = focusElapsedSecondsInCurrentSession / 60
+        if (wholeMinutes > lastCreditedWholeMinute) {
+            val deltaMinutes = wholeMinutes - lastCreditedWholeMinute
+            lastCreditedWholeMinute = wholeMinutes
+            BlockRepository.getInstance(context).incrementActiveFocusGoals(deltaMinutes)
+        }
+    }
+
+    private fun logAndResetCurrentFocusSession(isCompleted: Boolean) {
+        val elapsedSeconds = focusElapsedSecondsInCurrentSession
+        val startWall = focusSessionStartWallMillis
+        val plannedMins = if (focusSessionPlannedMinutes > 0) {
+            focusSessionPlannedMinutes
+        } else {
+            _settings.value.focusMinutes
+        }
+        val endWall = System.currentTimeMillis()
+        resetFocusSessionTrackers()
+
+        if (elapsedSeconds >= 60) {
+            val safeStart = if (startWall > 0L) startWall else (endWall - elapsedSeconds * 1000L)
+            com.example.insights.PersonalInsightsRecorder.getInstance(context).recordFocusSession(
+                startTimestampMs = safeStart,
+                endTimestampMs = endWall,
+                plannedDurationMin = plannedMins,
+                actualFocusedMin = elapsedSeconds / 60,
+                completedNaturally = isCompleted
+            )
+            scope.launch(Dispatchers.IO) {
+                try {
+                    InsightsRepository.getInstance(context).logFocusSession(
+                        startTimeMillis = safeStart,
+                        endTimeMillis = endWall,
+                        plannedMinutes = plannedMins,
+                        actualSeconds = elapsedSeconds,
+                        isCompleted = isCompleted
+                    )
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun resetFocusSessionTrackers() {
+        tickStartElapsedRealtimeMs = 0L
+        phaseRemainingAtTickStart = 0
+        focusElapsedAtTickStart = 0
+        focusElapsedSecondsInCurrentSession = 0
+        lastCreditedWholeMinute = 0
+        focusSessionStartWallMillis = 0L
+        focusSessionPlannedMinutes = 0
+    }
+
     private fun handlePhaseCompleted() {
-        val oldPhase = _timerState.value.phase
-        val mode = _timerState.value.soundMode
+        val curr = _timerState.value
+        val oldPhase = curr.phase
+        val mode = curr.soundMode
         val focusDuration = _settings.value.focusMinutes
         recordCurrentSession()
 
-        // When a focus session finishes, notify listener
+        // Credit any final minute & log completed focus session
         if (oldPhase == PomodoroPhase.FOCUS) {
+            focusElapsedSecondsInCurrentSession = maxOf(focusElapsedSecondsInCurrentSession, curr.totalSeconds)
+            creditElapsedWholeFocusMinutes()
+            logAndResetCurrentFocusSession(isCompleted = true)
             onFocusSessionCompleted?.invoke(focusDuration)
+        } else {
+            resetFocusSessionTrackers()
         }
 
         when (mode) {

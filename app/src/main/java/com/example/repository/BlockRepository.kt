@@ -2,14 +2,19 @@ package com.example.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.data.DisciplineEventEntity
 import com.example.model.Block
 import com.example.model.Goal
 import com.example.model.HeartState
 import com.example.widget.WidgetUpdateManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -33,6 +38,13 @@ class BlockRepository(private val context: Context) {
     val limitsHeartState: StateFlow<HeartState> = _limitsHeartState.asStateFlow()
 
     private val temporaryBypasses = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var latestRawSensorTotalSteps: Int? = null
+    @Volatile
+    private var latestRawSensorTimestampMillis: Long = 0L
 
     private var lastTrackedMidnightTimestamp: Long = 0L
 
@@ -62,6 +74,14 @@ class BlockRepository(private val context: Context) {
             KEY_LAST_MIDNIGHT_TRACKED,
             System.currentTimeMillis()
         )
+
+        if (prefs.contains(KEY_LATEST_RAW_SENSOR_TOTAL_STEPS)) {
+            val savedRaw = prefs.getInt(KEY_LATEST_RAW_SENSOR_TOTAL_STEPS, -1)
+            if (savedRaw >= 0) {
+                latestRawSensorTotalSteps = savedRaw
+            }
+        }
+        latestRawSensorTimestampMillis = prefs.getLong(KEY_LATEST_RAW_SENSOR_TIMESTAMP, 0L)
 
         val blocksJson = prefs.getString(KEY_SAVED_BLOCKS, null)
         if (!blocksJson.isNullOrBlank()) {
@@ -94,6 +114,17 @@ class BlockRepository(private val context: Context) {
                 lastBurnTimestamp = burnTimestamp
             )
             saveHeartState()
+            logDisciplineEventAsync(
+                eventType = DisciplineEventEntity.TYPE_HEART_UNLOCK_BLOCK,
+                packageName = "",
+                sourceName = "Focus Block",
+                timestampMillis = currentTimeMillis
+            )
+            recordPersonalImpulseSafe(
+                eventType = com.example.insights.InsightImpulseEventEntity.TYPE_HEART_SPENT,
+                packageName = "focus_block",
+                timestampMs = currentTimeMillis
+            )
         }
     }
 
@@ -112,6 +143,17 @@ class BlockRepository(private val context: Context) {
                 lastBurnTimestamp = burnTimestamp
             )
             saveLimitsHeartState()
+            logDisciplineEventAsync(
+                eventType = DisciplineEventEntity.TYPE_HEART_UNLOCK_LIMIT,
+                packageName = "",
+                sourceName = "App Limit",
+                timestampMillis = currentTimeMillis
+            )
+            recordPersonalImpulseSafe(
+                eventType = com.example.insights.InsightImpulseEventEntity.TYPE_HEART_SPENT,
+                packageName = "app_limit",
+                timestampMs = currentTimeMillis
+            )
             return true
         }
         return false
@@ -165,7 +207,7 @@ class BlockRepository(private val context: Context) {
                     prefs.edit().remove("app_time_elapsed_${block.id}").apply()
                     val resetGoals = block.goals.map { goal ->
                         when (goal) {
-                            is Goal.AppTime -> goal.copy(currentMinutes = 0)
+                            is Goal.AppTime -> goal.copy(currentMinutes = 0, baselineAppTimeMillis = 0L)
                             is Goal.Focus -> goal.copy(currentMinutes = 0)
                             is Goal.Steps -> goal.copy(currentSteps = 0)
                         }
@@ -227,31 +269,63 @@ class BlockRepository(private val context: Context) {
         _blocks.update { list ->
             list.map { existing ->
                 if (existing.id == block.id) {
+                    val existingAppTime = existing.goals.filterIsInstance<Goal.AppTime>().firstOrNull()
+                    val existingFocus = existing.goals.filterIsInstance<Goal.Focus>().firstOrNull()
+                    val existingSteps = existing.goals.filterIsInstance<Goal.Steps>().firstOrNull()
+
                     val mergedGoals = block.goals.map { newGoal ->
                         when (newGoal) {
                             is Goal.AppTime -> {
-                                if (newGoal.currentMinutes == 0) {
-                                    val existingGoal = existing.goals.filterIsInstance<Goal.AppTime>().firstOrNull()
-                                    newGoal.copy(currentMinutes = existingGoal?.currentMinutes ?: 0)
-                                } else newGoal
+                                // Preserve baseline & progress ONLY when the target package is unchanged
+                                if (existingAppTime != null && existingAppTime.packageName == newGoal.packageName) {
+                                    val preservedMinutes = maxOf(existingAppTime.currentMinutes, newGoal.currentMinutes)
+                                        .coerceAtMost(newGoal.targetMinutes)
+                                    newGoal.copy(
+                                        currentMinutes = preservedMinutes,
+                                        baselineAppTimeMillis = existingAppTime.baselineAppTimeMillis
+                                    )
+                                } else {
+                                    newGoal.copy(
+                                        currentMinutes = 0,
+                                        baselineAppTimeMillis = newGoal.baselineAppTimeMillis
+                                    )
+                                }
                             }
                             is Goal.Focus -> {
-                                if (newGoal.currentMinutes == 0) {
-                                    val existingGoal = existing.goals.filterIsInstance<Goal.Focus>().firstOrNull()
-                                    newGoal.copy(currentMinutes = existingGoal?.currentMinutes ?: 0)
-                                } else newGoal
+                                if (existingFocus != null && newGoal.currentMinutes == 0) {
+                                    newGoal.copy(
+                                        currentMinutes = existingFocus.currentMinutes.coerceAtMost(newGoal.targetMinutes)
+                                    )
+                                } else {
+                                    newGoal.copy(
+                                        currentMinutes = newGoal.currentMinutes.coerceAtMost(newGoal.targetMinutes)
+                                    )
+                                }
                             }
                             is Goal.Steps -> {
-                                if (newGoal.currentSteps == 0) {
-                                    val existingGoal = existing.goals.filterIsInstance<Goal.Steps>().firstOrNull()
-                                    newGoal.copy(currentSteps = existingGoal?.currentSteps ?: 0)
-                                } else newGoal
+                                if (existingSteps != null) {
+                                    val preservedSteps = maxOf(existingSteps.currentSteps, newGoal.currentSteps)
+                                        .coerceAtMost(newGoal.targetSteps)
+                                    newGoal.copy(currentSteps = preservedSteps)
+                                } else {
+                                    newGoal.copy(currentSteps = 0)
+                                }
                             }
                         }
                     }
-                    val updatedStepBaseline = block.stepBaseline ?: existing.stepBaseline
+
+                    val hasNewStepsGoal = block.goals.any { it is Goal.Steps }
+                    val updatedStepBaseline = when {
+                        !hasNewStepsGoal -> null
+                        existingSteps == null -> block.stepBaseline // freshly added Steps goal
+                        else -> block.stepBaseline ?: existing.stepBaseline
+                    }
                     val updatedCreatedAt = existing.createdAt
-                    block.copy(goals = mergedGoals, stepBaseline = updatedStepBaseline, createdAt = updatedCreatedAt)
+                    block.copy(
+                        goals = mergedGoals,
+                        stepBaseline = updatedStepBaseline,
+                        createdAt = updatedCreatedAt
+                    )
                 } else existing
             }
         }
@@ -408,6 +482,17 @@ class BlockRepository(private val context: Context) {
                 obj.put("stepBaseline", JSONObject.NULL)
             }
             obj.put("createdAt", block.createdAt)
+            if (block.iconKey != null) {
+                obj.put("iconKey", block.iconKey)
+            } else {
+                obj.put("iconKey", JSONObject.NULL)
+            }
+            obj.put("isEmoji", block.isEmoji)
+            if (block.colorHex != null) {
+                obj.put("colorHex", block.colorHex)
+            } else {
+                obj.put("colorHex", JSONObject.NULL)
+            }
 
             val appsArray = JSONArray()
             for (app in block.restrictedApps) {
@@ -461,6 +546,13 @@ class BlockRepository(private val context: Context) {
                     obj.getInt("stepBaseline")
                 } else null
                 val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                val iconKey = if (obj.has("iconKey") && !obj.isNull("iconKey")) {
+                    obj.optString("iconKey", "").takeIf { it.isNotBlank() }
+                } else null
+                val isEmoji = obj.optBoolean("isEmoji", false)
+                val colorHex = if (obj.has("colorHex") && !obj.isNull("colorHex")) {
+                    obj.getLong("colorHex")
+                } else null
 
                 val appsList = mutableListOf<String>()
                 val appsArray = obj.optJSONArray("restrictedApps")
@@ -513,7 +605,10 @@ class BlockRepository(private val context: Context) {
                         isActive = isActive,
                         lockExpirationTimestamp = lockExp,
                         stepBaseline = stepBaseline,
-                        createdAt = createdAt
+                        createdAt = createdAt,
+                        iconKey = iconKey,
+                        isEmoji = isEmoji,
+                        colorHex = colorHex
                     )
                 )
             }
@@ -549,6 +644,18 @@ class BlockRepository(private val context: Context) {
     ) {
         val expiryTime = currentTimeMillis + (5L * 60L * 1000L)
         temporaryBypasses.update { it + (packageName to expiryTime) }
+        val sourceName = resolveAppLabelFallback(packageName)
+        logDisciplineEventAsync(
+            eventType = DisciplineEventEntity.TYPE_TEMP_UNLOCK_5M,
+            packageName = packageName,
+            sourceName = sourceName,
+            timestampMillis = currentTimeMillis
+        )
+        recordPersonalImpulseSafe(
+            eventType = com.example.insights.InsightImpulseEventEntity.TYPE_TEMP_UNLOCK_5M,
+            packageName = packageName,
+            timestampMs = currentTimeMillis
+        )
     }
 
     fun hasActiveTemporaryBypass(
@@ -569,24 +676,218 @@ class BlockRepository(private val context: Context) {
     }
 
     fun updateAppTimeGoalProgress(blockId: String, currentMinutes: Int) {
+        var changed = false
         _blocks.update { list ->
+            changed = false
             list.map { block ->
                 if (block.id == blockId) {
+                    var blockChanged = false
                     val updatedGoals = block.goals.map { goal ->
                         if (goal is Goal.AppTime) {
-                            if (goal.currentMinutes >= goal.targetMinutes) {
-                                goal.copy(currentMinutes = goal.targetMinutes)
+                            val clampedMinutes = if (goal.currentMinutes >= goal.targetMinutes) {
+                                goal.targetMinutes
                             } else {
-                                val clampedMinutes = currentMinutes.coerceAtMost(goal.targetMinutes)
+                                maxOf(goal.currentMinutes, currentMinutes).coerceAtMost(goal.targetMinutes)
+                            }
+                            if (clampedMinutes != goal.currentMinutes) {
+                                blockChanged = true
                                 goal.copy(currentMinutes = clampedMinutes)
+                            } else {
+                                goal
                             }
                         } else goal
                     }
-                    block.copy(goals = updatedGoals)
+                    if (blockChanged) {
+                        changed = true
+                        block.copy(goals = updatedGoals)
+                    } else {
+                        block
+                    }
                 } else block
             }
         }
-        saveBlocks()
+        if (changed) {
+            saveBlocks()
+        }
+    }
+
+    /**
+     * Returns the most recent hardware step counter reading ONLY if received within [maxAgeMillis]
+     * and greater than zero; otherwise returns null so new blocks anchor lazily on the next reading.
+     */
+    fun getFreshSensorSteps(maxAgeMillis: Long = 5_000L): Int? {
+        val raw = latestRawSensorTotalSteps ?: return null
+        if (raw <= 0) return null
+        val age = System.currentTimeMillis() - latestRawSensorTimestampMillis
+        return if (age in 0L..maxAgeMillis) raw else null
+    }
+
+    /**
+     * Single source of truth for hardware TYPE_STEP_COUNTER readings.
+     * Strictly baseline-anchored from block creation, reboot-safe, and monotonically increasing
+     * until targetSteps is reached (then frozen until midnight reset).
+     */
+    fun onStepSensorReading(rawTotalSteps: Int) {
+        if (rawTotalSteps < 0) return
+        val now = System.currentTimeMillis()
+        latestRawSensorTotalSteps = rawTotalSteps
+        latestRawSensorTimestampMillis = now
+        prefs.edit()
+            .putInt(KEY_LATEST_RAW_SENSOR_TOTAL_STEPS, rawTotalSteps)
+            .putLong(KEY_LATEST_RAW_SENSOR_TIMESTAMP, now)
+            .apply()
+
+        var changed = false
+        _blocks.update { list ->
+            changed = false
+            list.map { block ->
+                if (!block.isActive) return@map block
+                val hasIncompleteStepGoal = block.goals.any { it is Goal.Steps && it.currentSteps < it.targetSteps }
+                if (!hasIncompleteStepGoal) return@map block
+
+                var newBaseline = block.stepBaseline
+                var blockChanged = false
+
+                val updatedGoals = block.goals.map { goal ->
+                    if (goal is Goal.Steps && goal.currentSteps < goal.targetSteps) {
+                        val baseline = newBaseline
+                        when {
+                            baseline == null || (baseline <= 0 && rawTotalSteps > 0) -> {
+                                // First valid reading after creation/midnight: anchor right now with 0 credited.
+                                if (newBaseline != rawTotalSteps) {
+                                    newBaseline = rawTotalSteps
+                                    blockChanged = true
+                                }
+                                if (goal.currentSteps != 0) {
+                                    blockChanged = true
+                                    goal.copy(currentSteps = 0)
+                                } else {
+                                    goal
+                                }
+                            }
+                            rawTotalSteps < baseline -> {
+                                // Device rebooted and hardware step counter reset to 0: preserve earned steps.
+                                val adjustedBaseline = (rawTotalSteps - goal.currentSteps).coerceAtLeast(0)
+                                if (newBaseline != adjustedBaseline) {
+                                    newBaseline = adjustedBaseline
+                                    blockChanged = true
+                                }
+                                val earnedSteps = (rawTotalSteps - adjustedBaseline).coerceAtLeast(0)
+                                val nextSteps = maxOf(goal.currentSteps, earnedSteps).coerceAtMost(goal.targetSteps)
+                                if (nextSteps != goal.currentSteps) {
+                                    blockChanged = true
+                                    goal.copy(currentSteps = nextSteps)
+                                } else {
+                                    goal
+                                }
+                            }
+                            else -> {
+                                val earnedSteps = (rawTotalSteps - baseline).coerceAtLeast(0)
+                                val nextSteps = maxOf(goal.currentSteps, earnedSteps).coerceAtMost(goal.targetSteps)
+                                if (nextSteps != goal.currentSteps) {
+                                    blockChanged = true
+                                    goal.copy(currentSteps = nextSteps)
+                                } else {
+                                    goal
+                                }
+                            }
+                        }
+                    } else {
+                        goal
+                    }
+                }
+
+                if (blockChanged) {
+                    changed = true
+                    block.copy(goals = updatedGoals, stepBaseline = newBaseline)
+                } else {
+                    block
+                }
+            }
+        }
+        if (changed) {
+            saveBlocks()
+        }
+    }
+
+    /**
+     * Increments Goal.Focus.currentMinutes by [deltaMinutes] for every active Block whose
+     * Focus goal is not yet complete, clamping strictly to targetMinutes.
+     */
+    fun incrementActiveFocusGoals(deltaMinutes: Int) {
+        if (deltaMinutes <= 0) return
+        var changed = false
+        _blocks.update { list ->
+            changed = false
+            list.map { block ->
+                if (!block.isActive) return@map block
+                var blockChanged = false
+                val updatedGoals = block.goals.map { goal ->
+                    if (goal is Goal.Focus && goal.currentMinutes < goal.targetMinutes) {
+                        val nextMinutes = (goal.currentMinutes + deltaMinutes).coerceAtMost(goal.targetMinutes)
+                        if (nextMinutes != goal.currentMinutes) {
+                            blockChanged = true
+                            goal.copy(currentMinutes = nextMinutes)
+                        } else {
+                            goal
+                        }
+                    } else {
+                        goal
+                    }
+                }
+                if (blockChanged) {
+                    changed = true
+                    block.copy(goals = updatedGoals)
+                } else {
+                    block
+                }
+            }
+        }
+        if (changed) {
+            saveBlocks()
+        }
+    }
+
+    private fun resolveAppLabelFallback(packageName: String): String {
+        if (packageName.isBlank()) return ""
+        return try {
+            val info = context.packageManager.getApplicationInfo(packageName, 0)
+            context.packageManager.getApplicationLabel(info).toString()
+        } catch (_: Exception) {
+            packageName.substringAfterLast('.')
+        }
+    }
+
+    private fun logDisciplineEventAsync(
+        eventType: String,
+        packageName: String,
+        sourceName: String,
+        timestampMillis: Long
+    ) {
+        ioScope.launch {
+            try {
+                InsightsRepository.getInstance(context).logDisciplineEvent(
+                    eventType = eventType,
+                    packageName = packageName,
+                    sourceName = sourceName,
+                    timestampMillis = timestampMillis
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun recordPersonalImpulseSafe(
+        eventType: String,
+        packageName: String,
+        timestampMs: Long
+    ) {
+        try {
+            com.example.insights.PersonalInsightsRecorder.getInstance(context).recordImpulseEvent(
+                eventType = eventType,
+                packageName = packageName,
+                timestampMs = timestampMs
+            )
+        } catch (_: Exception) {}
     }
 
     companion object {
@@ -596,6 +897,8 @@ class BlockRepository(private val context: Context) {
         private const val KEY_LIMITS_HEARTS_REMAINING = "limits_hearts_remaining"
         private const val KEY_LIMITS_LAST_BURN_TIMESTAMP = "limits_last_burn_timestamp"
         private const val KEY_LAST_MIDNIGHT_TRACKED = "last_midnight_tracked"
+        private const val KEY_LATEST_RAW_SENSOR_TOTAL_STEPS = "latest_raw_sensor_total_steps"
+        private const val KEY_LATEST_RAW_SENSOR_TIMESTAMP = "latest_raw_sensor_timestamp"
 
         @Volatile
         private var instance: BlockRepository? = null

@@ -3,22 +3,24 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_matte_glass"
     android:clipToOutline="true">
 
     <FrameLayout
         android:id="@+id/widget_goal_root"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_widget_matte_glass_card"
+        android:clipToOutline="true"
+        android:padding="13dp">
 
-        <!-- Goal Heatmap 4x2 Wide Rectangle (Flat Ultra-Matte) -->
+        <!-- Goal 4x2 Full-Width (Header + Action Pill + Multi-Month Heatmap + Footer) -->
         <LinearLayout
             android:id="@+id/widget_goal_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:orientation="vertical">
 
+            <!-- Top Row -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -29,109 +31,85 @@
                     android:id="@+id/widget_goal_header_tap"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="10dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/widget_goal_title"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif-medium"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/widget_goal_heatmap_title"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp" />
+                    <ImageView
+                        android:id="@+id/widget_goal_badge_icon"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:contentDescription="@string/widget_goal_badge_desc"
+                        android:scaleType="fitCenter" />
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/widget_goal_streak_icon"
-                            android:layout_width="12dp"
-                            android:layout_height="12dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_widget_flame" />
+                        <TextView
+                            android:id="@+id/widget_goal_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="@string/widget_goal_heatmap_title"
+                            android:textColor="#F5F5F7"
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:id="@+id/widget_goal_streak"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
                             android:fontFamily="sans-serif"
                             android:fontFeatureSettings="tnum"
                             android:includeFontPadding="false"
                             android:maxLines="1"
-                            android:text="Streak: 0 days"
+                            android:text="0d streak · 0% consistency"
                             android:textColor="#8A8A92"
-                            android:textSize="11.5sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Matching 34x34dp flat dark squircle X button (10dp radius) -->
-                <FrameLayout
-                    android:id="@+id/widget_goal_btn_missed"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:contentDescription="@string/widget_goal_mark_missed">
-
-                    <ImageView
-                        android:id="@+id/widget_goal_btn_missed_bg"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:scaleType="fitXY" />
-
-                    <ImageView
-                        android:id="@+id/widget_goal_btn_missed_icon"
-                        android:layout_width="13dp"
-                        android:layout_height="13dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_widget_close" />
-                </FrameLayout>
-
-                <!-- Matching 34x34dp flat dark squircle Shield button (8dp gap) -->
-                <FrameLayout
+                <ImageView
                     android:id="@+id/widget_goal_btn_complete"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="82dp"
+                    android:layout_height="28dp"
                     android:layout_marginStart="8dp"
-                    android:contentDescription="@string/widget_goal_mark_completed">
-
-                    <ImageView
-                        android:id="@+id/widget_goal_btn_complete_bg"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:scaleType="fitXY" />
-
-                    <ImageView
-                        android:id="@+id/widget_goal_btn_complete_icon"
-                        android:layout_width="15dp"
-                        android:layout_height="15dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_widget_shield" />
-                </FrameLayout>
+                    android:contentDescription="Check in"
+                    android:scaleType="fitCenter" />
             </LinearLayout>
 
+            <!-- Middle: Multi-Month Heatmap -->
             <ImageView
                 android:id="@+id/widget_goal_heatmap_image"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="6dp"
+                android:layout_marginBottom="6dp"
+                android:layout_marginTop="8dp"
                 android:layout_weight="1"
                 android:contentDescription="@string/widget_goal_heatmap_matrix_desc"
                 android:scaleType="fitCenter" />
+
+            <!-- Bottom Footer -->
+            <TextView
+                android:id="@+id/widget_goal_footer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="0 of 0 days completed"
+                android:textColor="#8A8A92"
+                android:textSize="10sp" />
         </LinearLayout>
 
         <!-- Empty / Removed State -->
@@ -141,7 +119,6 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="14dp"
             android:visibility="gone">
 
             <TextView
@@ -150,7 +127,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:text="@string/widget_item_removed_title"
-                android:textColor="#FFFFFF"
+                android:textColor="#F5F5F7"
                 android:textSize="14sp" />
 
             <TextView

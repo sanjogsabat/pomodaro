@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.haptics.TactileHaptics
 import com.example.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -313,6 +315,7 @@ fun Modifier.liquidPressBloom(
     shadowOffsetY: Dp = 0.dp,
     detachMargin: Dp = 52.dp,
     consumeDragInsideDetach: Boolean = false,
+    clipBeforeTransform: Boolean = true,
     enabled: Boolean = true,
     enableStretch: Boolean = true,
     externalPhysics: LiquidJellyButtonPhysics? = null
@@ -331,6 +334,7 @@ fun Modifier.liquidPressBloom(
     shadowOffsetY = shadowOffsetY,
     detachMargin = detachMargin,
     consumeDragInsideDetach = consumeDragInsideDetach,
+    clipBeforeTransform = clipBeforeTransform,
     enabled = enabled,
     enableStretch = enableStretch,
     externalPhysics = externalPhysics
@@ -484,6 +488,7 @@ fun MatteGlassIconButton(
     pressBloomSecondaryColor: Color? = null,
     pressBloomPrimaryAlpha: Float = 0.24f,
     pressBloomSecondaryAlpha: Float = 0.14f,
+    pressExpandAmount: Float? = null,
     consumeDragInsideDetach: Boolean = true,
     testTag: String = ""
 ) {
@@ -519,7 +524,7 @@ fun MatteGlassIconButton(
                 .liquidPressBloom(
                     interactionSource = interactionSource,
                     shape = CircleShape,
-                    expandAmount = if (useLiquidTriggerPress) 0.12f else 0.10f,
+                    expandAmount = pressExpandAmount ?: if (useLiquidTriggerPress) 0.12f else 0.10f,
                     whiteAlpha = pressBloomPrimaryAlpha,
                     amberAlpha = pressBloomSecondaryAlpha,
                     primaryGlowColor = pressBloomPrimaryColor,
@@ -788,17 +793,38 @@ fun PrecisionRulerSlider(
     onValueChangeFinished: () -> Unit = {},
     accentActiveTip: Boolean = false,
     tickCount: Int = 28,
+    sweetSpotValue: Int? = null,
     testTag: String = ""
 ) {
+    val view = LocalView.current
     val minVal = valueRange.first.toFloat()
     val maxVal = valueRange.last.toFloat()
     val span = (maxVal - minVal).coerceAtLeast(1f)
     val targetFraction = ((value - minVal) / span).coerceIn(0f, 1f)
+    val targetSweetSpot = sweetSpotValue?.takeIf { it in valueRange }
+    val isAtSweetSpot = targetSweetSpot != null && value == targetSweetSpot
 
     var isDragging by remember { mutableStateOf(false) }
+    var isTouching by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(targetFraction) }
     var previousInt by remember(value) { mutableIntStateOf(value) }
+    var lastObservedValue by remember { mutableIntStateOf(value) }
     var trackWidthPx by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val tapGlow = remember { Animatable(0f) }
+
+    LaunchedEffect(value, targetSweetSpot) {
+        if (targetSweetSpot != null && value == targetSweetSpot && lastObservedValue != targetSweetSpot) {
+            TactileHaptics.confirm(view)
+        }
+        lastObservedValue = value
+    }
+
+    val sweetSpotLabelAlpha by animateFloatAsState(
+        targetValue = if (isAtSweetSpot) 1f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "ruler_sweet_spot_alpha"
+    )
 
     val displayFraction by animateFloatAsState(
         targetValue = if (isDragging) dragFraction else targetFraction,
@@ -809,16 +835,32 @@ fun PrecisionRulerSlider(
         },
         label = "ruler_fraction"
     )
-    val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.12f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f),
-        label = "ruler_thumb_scale"
+    val isActiveTouch = isDragging || isTouching
+    val dragGlow by animateFloatAsState(
+        targetValue = if (isActiveTouch) 1f else 0f,
+        animationSpec = if (isActiveTouch) {
+            tween(durationMillis = 80, easing = FastOutSlowInEasing)
+        } else {
+            tween(durationMillis = 260, easing = FastOutSlowInEasing)
+        },
+        label = "ruler_drag_glow"
     )
+    val thumbScaleY by animateFloatAsState(
+        targetValue = if (isActiveTouch) 1.14f else 1.0f,
+        animationSpec = if (isActiveTouch) {
+            spring(dampingRatio = 0.65f, stiffness = 500f)
+        } else {
+            spring(dampingRatio = 0.52f, stiffness = 420f)
+        },
+        label = "ruler_thumb_scale_y"
+    )
+    val thumbScaleX = liquidConservedScaleY(thumbScaleY, strength = 0.85f)
 
     val density = LocalDensity.current
     val radiusPx = with(density) { 36.dp.toPx() }
     val thumbHalfWPx = with(density) { 2.dp.toPx() }
 
+    val isLight = AppTheme.isLight
     val trackInactive = AppTheme.recessedTrackColor
     val trackFillBase = AppTheme.primaryText
     val accentAmber = AppTheme.accentAmber
@@ -826,6 +868,17 @@ fun PrecisionRulerSlider(
     val tickMuted = AppTheme.mutedTickColor
     val tickBright = AppTheme.primaryText
     val thumbColor = AppTheme.primaryText
+    val activeGlowBrush = remember(isLight, accentAmber, accentCoral) {
+        Brush.radialGradient(
+            colors = listOf(
+                accentAmber.copy(alpha = if (isLight) 0.30f else 0.44f),
+                accentCoral.copy(alpha = if (isLight) 0.15f else 0.22f),
+                Color.Transparent
+            ),
+            center = Offset.Zero,
+            radius = 1f
+        )
+    }
 
     fun updateFromX(xPx: Float) {
         val usableW = (trackWidthPx - thumbHalfWPx * 2f).coerceAtLeast(1f)
@@ -863,7 +916,37 @@ fun PrecisionRulerSlider(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (targetSweetSpot != null) {
+            val sweetEmerald = Color(0xFF34C759)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .graphicsLayer { alpha = sweetSpotLabelAlpha },
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(sweetEmerald)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "Sweet spot",
+                    color = sweetEmerald,
+                    fontSize = 11.sp,
+                    fontFamily = AppTheme.fontFamily,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.testTag("sweet_spot_label")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(if (targetSweetSpot != null) 4.dp else 8.dp))
 
         Box(
             modifier = Modifier
@@ -871,10 +954,21 @@ fun PrecisionRulerSlider(
                 .height(36.dp)
                 .onSizeChanged { trackWidthPx = it.width.toFloat() }
                 .pointerInput(valueRange) {
-                    detectTapGestures { offset ->
-                        updateFromX(offset.x)
-                        onValueChangeFinished()
-                    }
+                    detectTapGestures(
+                        onPress = {
+                            isTouching = true
+                            tryAwaitRelease()
+                            isTouching = false
+                        },
+                        onTap = { offset ->
+                            updateFromX(offset.x)
+                            scope.launch {
+                                tapGlow.snapTo(1f)
+                                tapGlow.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                            }
+                            onValueChangeFinished()
+                        }
+                    )
                 }
                 .pointerInput(valueRange) {
                     detectHorizontalDragGestures(
@@ -973,17 +1067,62 @@ fun PrecisionRulerSlider(
                     )
                 }
 
-                // Vertical capsule thumb (4dp x 22dp, scaled up 1.12x while dragged)
-                val thumbW = 4.dp.toPx() * thumbScale
-                val thumbH = 22.dp.toPx() * thumbScale
-                val thumbTop = (trackY + trackH / 2f) - (thumbH / 2f)
-                val thumbLeft = thumbCenterX - thumbW / 2f
+                // Matte emerald Sweet Spot marker tick (focus slider only)
+                if (targetSweetSpot != null) {
+                    val sweetFraction = ((targetSweetSpot - minVal) / span).coerceIn(0f, 1f)
+                    val sweetX = thumbHalfWPx + sweetFraction * usableW
+                    val sweetLen = 11.dp.toPx()
+                    val sweetEmerald = Color(0xFF34C759)
+                    drawLine(
+                        color = sweetEmerald.copy(alpha = 0.24f),
+                        start = Offset(sweetX, tickBaselineY - sweetLen - 1.dp.toPx()),
+                        end = Offset(sweetX, tickBaselineY + 1.dp.toPx()),
+                        strokeWidth = 6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = sweetEmerald,
+                        start = Offset(sweetX, tickBaselineY - sweetLen),
+                        end = Offset(sweetX, tickBaselineY),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
 
-                if (accentActiveTip || isDragging) {
+                // Vertical capsule thumb (4dp x 22dp) with volume-conserving elastic rebound
+                val thumbW = 4.dp.toPx() * thumbScaleX
+                val thumbH = 22.dp.toPx() * thumbScaleY
+                val thumbCenterY = trackY + trackH / 2f
+                val thumbTop = thumbCenterY - (thumbH / 2f)
+                val thumbLeft = thumbCenterX - thumbW / 2f
+                val activeGlow = maxOf(dragGlow, tapGlow.value).coerceIn(0f, 1f)
+
+                if (activeGlow > 0.01f) {
+                    drawSignatureOuterGlow(
+                        centerX = thumbCenterX,
+                        centerY = thumbCenterY,
+                        halfWidth = thumbW * 0.5f,
+                        halfHeight = thumbH * 0.5f,
+                        brush = activeGlowBrush,
+                        intensity = activeGlow,
+                        isLight = isLight,
+                        glowRange = 18.dp
+                    )
+                    drawSignatureDockShadow(
+                        left = thumbLeft,
+                        top = thumbTop,
+                        width = thumbW,
+                        height = thumbH,
+                        cornerRadius = thumbW * 0.5f,
+                        intensity = activeGlow,
+                        isLight = isLight
+                    )
+                }
+
+                if (accentActiveTip) {
                     val glowPad = 2.dp.toPx()
                     drawRoundRect(
-                        color = if (accentActiveTip) accentAmber.copy(alpha = if (isDragging) 0.55f else 0.30f)
-                        else tickBright.copy(alpha = 0.22f),
+                        color = accentAmber.copy(alpha = 0.30f + 0.25f * activeGlow),
                         topLeft = Offset(thumbLeft - glowPad, thumbTop - glowPad),
                         size = Size(thumbW + glowPad * 2f, thumbH + glowPad * 2f),
                         cornerRadius = CornerRadius((thumbW + glowPad * 2f) / 2f, (thumbW + glowPad * 2f) / 2f)

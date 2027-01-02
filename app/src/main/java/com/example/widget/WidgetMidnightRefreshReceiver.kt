@@ -32,6 +32,9 @@ class WidgetMidnightRefreshReceiver : BroadcastReceiver() {
             try {
                 BlockRepository.getInstance(appContext).checkTimeBasedResets()
                 PomodoroRepository.getInstance(appContext).clearExpiredAppLimitLocks()
+                try {
+                    com.example.insights.PersonalInsightsRecorder.getInstance(appContext).runDailyMaintenance()
+                } catch (_: Exception) {}
                 WidgetUpdateManager.updateAllGoalWidgets(appContext)
                 WidgetUpdateManager.updateAllBlockWidgets(appContext)
                 WidgetUpdateManager.updateAllLimitWidgets(appContext)

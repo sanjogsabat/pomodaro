@@ -53,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.border
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,12 +126,18 @@ object GoalCatalog {
     val colorSwatches: List<GoalColorOption> = listOf(
         GoalColorOption("Coral", 0xFFF07178L),
         GoalColorOption("Peach", 0xFFF79D65L),
-        GoalColorOption("Sky Blue", 0xFF6CA8FFL),
-        GoalColorOption("Periwinkle", 0xFF9D8DF1L),
+        GoalColorOption("Amber Gold", 0xFFF5B749L),
+        GoalColorOption("Terracotta", 0xFFD47A5AL),
+        GoalColorOption("Rose Pink", 0xFFE886A8L),
+        GoalColorOption("Salmon", 0xFFFF8B7BL),
         GoalColorOption("Violet", 0xFFC78BFFL),
-        GoalColorOption("Emerald", 0xFF6EE7A0L),
+        GoalColorOption("Periwinkle", 0xFF9D8DF1L),
+        GoalColorOption("Indigo", 0xFF6E7CE8L),
+        GoalColorOption("Sky Blue", 0xFF6CA8FFL),
         GoalColorOption("Cyan", 0xFF63E2E2L),
-        GoalColorOption("Salmon", 0xFFFF8B7BL)
+        GoalColorOption("Teal", 0xFF4FB3A9L),
+        GoalColorOption("Emerald", 0xFF6EE7A0L),
+        GoalColorOption("Sage", 0xFF9DB88FL)
     )
 
     val builtInCategories: List<String> = listOf(
@@ -175,7 +183,13 @@ fun GoalBadgeIcon(
     goalColor: Color,
     containerSize: Dp,
     iconSize: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    borderWidth: Dp = 0.dp,
+    borderColor: Color = Color.Transparent,
+    shape: Shape = CircleShape,
+    showRim: Boolean = true,
+    backgroundAlpha: Float = 0.22f,
+    auraAlpha: Float = 0.28f
 ) {
     val glowRadiusMultiplier = 1.42f
     Box(
@@ -186,8 +200,8 @@ fun GoalBadgeIcon(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            goalColor.copy(alpha = 0.28f),
-                            goalColor.copy(alpha = 0.14f),
+                            goalColor.copy(alpha = auraAlpha),
+                            goalColor.copy(alpha = auraAlpha * 0.48f),
                             Color.Transparent
                         ),
                         center = center,
@@ -197,7 +211,14 @@ fun GoalBadgeIcon(
                     center = center
                 )
             }
-            .background(goalColor.copy(alpha = 0.22f), CircleShape),
+            .background(goalColor.copy(alpha = backgroundAlpha), shape)
+            .then(
+                if (showRim && borderWidth > 0.dp && borderColor.alpha > 0f) {
+                    Modifier.border(borderWidth, borderColor, shape)
+                } else {
+                    Modifier
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (isEmoji) {

@@ -53,7 +53,10 @@ data class Block(
     val isActive: Boolean = true,
     val lockExpirationTimestamp: Long? = null,
     val stepBaseline: Int? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val iconKey: String? = null,
+    val isEmoji: Boolean = false,
+    val colorHex: Long? = null
 ) {
     val isLocked: Boolean
         get() = lockExpirationTimestamp != null && lockExpirationTimestamp > System.currentTimeMillis()

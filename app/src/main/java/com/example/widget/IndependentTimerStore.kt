@@ -26,8 +26,10 @@ object IndependentTimerStore {
 
     private const val DEFAULT_DURATION_MS = 25L * 60L * 1000L
     private const val MIN_DURATION_MS = 1L * 60L * 1000L
-    private const val MAX_DURATION_MS = 180L * 60L * 1000L
+    private const val MAX_DURATION_MS = 60L * 60L * 1000L
     private const val ALARM_REQUEST_CODE = 94001
+    private const val VISUAL_TICK_REQUEST_CODE = 94003
+    private const val VISUAL_TICK_INTERVAL_MS = 60_000L
     private const val CHANNEL_ID = "independent_widget_timer_channel"
     private const val NOTIF_ID = 94002
 
@@ -67,6 +69,7 @@ object IndependentTimerStore {
         return if (savedRunning) {
             val left = (endElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
             if (left <= 0L) {
+                cancelVisualTickAlarm(context)
                 p.edit()
                     .putBoolean(KEY_IS_RUNNING, false)
                     .putBoolean(KEY_IS_COMPLETE, true)
@@ -87,6 +90,7 @@ object IndependentTimerStore {
         val p = prefs(context)
         return if (current.isRunning) {
             cancelCompletionAlarm(context)
+            cancelVisualTickAlarm(context)
             p.edit()
                 .putBoolean(KEY_IS_RUNNING, false)
                 .putLong(KEY_REMAINING_MS, current.remainingMs)
@@ -107,12 +111,14 @@ object IndependentTimerStore {
                 .putLong(KEY_END_ELAPSED_MS, endElapsed)
                 .apply()
             scheduleCompletionAlarm(context, endElapsed)
+            scheduleVisualTickAlarm(context, startRemaining)
             Snapshot(current.totalMs, startRemaining, endElapsed, isRunning = true, isComplete = false)
         }
     }
 
     fun reset(context: Context): Snapshot {
         cancelCompletionAlarm(context)
+        cancelVisualTickAlarm(context)
         val current = readState(context)
         prefs(context).edit()
             .putBoolean(KEY_IS_RUNNING, false)
@@ -129,7 +135,7 @@ object IndependentTimerStore {
         val p = prefs(context)
         return if (current.isRunning) {
             val newRemaining = (current.remainingMs + deltaMs).coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
-            val newTotal = maxOf(current.totalMs, newRemaining)
+            val newTotal = maxOf(current.totalMs, newRemaining).coerceAtMost(MAX_DURATION_MS)
             val newEnd = SystemClock.elapsedRealtime() + newRemaining
             p.edit()
                 .putLong(KEY_TOTAL_MS, newTotal)
@@ -138,6 +144,7 @@ object IndependentTimerStore {
                 .putBoolean(KEY_IS_COMPLETE, false)
                 .apply()
             scheduleCompletionAlarm(context, newEnd)
+            scheduleVisualTickAlarm(context, newRemaining)
             Snapshot(newTotal, newRemaining, newEnd, isRunning = true, isComplete = false)
         } else {
             val base = if (current.isComplete) current.totalMs else current.remainingMs
@@ -159,6 +166,7 @@ object IndependentTimerStore {
 
     fun setDurationMinutes(context: Context, minutes: Int): Snapshot {
         cancelCompletionAlarm(context)
+        cancelVisualTickAlarm(context)
         val newMs = (minutes * 60L * 1000L).coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
         prefs(context).edit()
             .putLong(KEY_TOTAL_MS, newMs)
@@ -171,6 +179,7 @@ object IndependentTimerStore {
     }
 
     fun markCompletedAndNotify(context: Context) {
+        cancelVisualTickAlarm(context)
         val current = readState(context)
         prefs(context).edit()
             .putBoolean(KEY_IS_RUNNING, false)
@@ -179,6 +188,55 @@ object IndependentTimerStore {
             .putLong(KEY_END_ELAPSED_MS, 0L)
             .apply()
         showCompletionNotification(context, (current.totalMs / 60_000L).toInt())
+    }
+
+    fun scheduleVisualTickAlarm(context: Context, remainingMs: Long) {
+        if (remainingMs <= VISUAL_TICK_INTERVAL_MS) {
+            cancelVisualTickAlarm(context)
+            return
+        }
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(appContext, TimerWidgetProvider::class.java).apply {
+            action = TimerWidgetProvider.ACTION_TIMER_VISUAL_TICK
+        }
+        val pi = PendingIntent.getBroadcast(
+            appContext,
+            VISUAL_TICK_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val triggerAt = SystemClock.elapsedRealtime() + VISUAL_TICK_INTERVAL_MS
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pi
+                )
+            } else {
+                alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun cancelVisualTickAlarm(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(appContext, TimerWidgetProvider::class.java).apply {
+            action = TimerWidgetProvider.ACTION_TIMER_VISUAL_TICK
+        }
+        val pi = PendingIntent.getBroadcast(
+            appContext,
+            VISUAL_TICK_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pi != null) {
+            alarmManager.cancel(pi)
+            pi.cancel()
+        }
     }
 
     private fun scheduleCompletionAlarm(context: Context, triggerElapsedRealtimeMs: Long) {

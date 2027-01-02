@@ -577,11 +577,11 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
     ) {
         Column(
             modifier = Modifier
-                .size(168.dp)
+                .size(176.dp)
                 .clip(shape)
                 .background(WidgetCardSurface)
                 .border(1.dp, widgetGlassBorderBrush(), shape)
-                .padding(12.dp)
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp)
                 .semantics { contentDescription = description },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
@@ -596,10 +596,10 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
             )
 
             Box(
-                modifier = Modifier.size(92.dp),
+                modifier = Modifier.size(86.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(92.dp)) {
+                Canvas(modifier = Modifier.size(86.dp)) {
                     val strokePx = 4.dp.toPx()
                     val inset = strokePx / 2f + 2.dp.toPx()
                     val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
@@ -627,7 +627,7 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                 Text(
                     text = "25:00",
                     color = Color.White,
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontFamily = AppTheme.fontFamily,
                     fontWeight = FontWeight.SemiBold,
                     style = TextStyle(fontFeatureSettings = "tnum")
@@ -658,13 +658,19 @@ fun TimerWidget2x2Preview(modifier: Modifier = Modifier) {
                         .width(42.dp)
                         .height(30.dp)
                         .clip(CircleShape)
-                        .background(Color.White),
+                        .background(Color(0xFF1F1F24))
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(ChronoAccentAmber.copy(alpha = 0.16f), Color.Transparent)
+                            )
+                        )
+                        .border(1.dp, ChronoAccentAmber.copy(alpha = 0.50f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        tint = Color.Black,
+                        tint = ChronoAccentAmber,
                         modifier = Modifier.size(18.dp)
                     )
                 }

@@ -3,23 +3,24 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_matte_glass"
     android:clipToOutline="true">
 
     <FrameLayout
         android:id="@+id/widget_block_root"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_widget_matte_glass_card"
+        android:clipToOutline="true"
+        android:padding="12dp">
 
-        <!-- Focus Block 2x2 Square -->
+        <!-- Focus Block 2x2 Compact Square (Matte-Glass + Goal Rings + Glowing Dot Bar) -->
         <LinearLayout
             android:id="@+id/widget_block_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:orientation="vertical">
 
-            <!-- Top Row: 32dp rounded app icon badge + compact ON/OFF pill bitmap (46x22dp) -->
+            <!-- Top Row: Themed Badge + ON/OFF/LOCK Toggle Pill -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -46,13 +47,12 @@
                     android:scaleType="fitCenter" />
             </LinearLayout>
 
-            <!-- Flexible Middle: Title + status -->
+            <!-- Title & Compact Status -->
             <LinearLayout
                 android:id="@+id/widget_block_header_tap"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:gravity="center_vertical"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
                 android:orientation="vertical">
 
                 <TextView
@@ -64,8 +64,8 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="@string/widget_block_title"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp" />
+                    android:textColor="#F5F5F7"
+                    android:textSize="13.5sp" />
 
                 <TextView
                     android:id="@+id/widget_block_quota"
@@ -77,18 +77,29 @@
                     android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="0 / 12m"
+                    android:text="0%"
                     android:textColor="#8A8A92"
-                    android:textSize="11.5sp" />
+                    android:textSize="10sp" />
             </LinearLayout>
 
-            <!-- Bottom: Slim 4dp semantic progress bar -->
+            <!-- Center: Compact Glowing Circular Progress Rings -->
+            <ImageView
+                android:id="@+id/widget_block_rings_image"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginBottom="4dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:contentDescription="@string/widget_block_progress_desc"
+                android:scaleType="fitCenter" />
+
+            <!-- Bottom: Signature Glowing White-Core Dot Progress Bar -->
             <ImageView
                 android:id="@+id/widget_block_progress_bar"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
+                android:layout_height="12dp"
                 android:contentDescription="@string/widget_block_progress_desc"
-                android:scaleType="fitXY" />
+                android:scaleType="fitCenter" />
         </LinearLayout>
 
         <!-- Empty / Removed State -->
@@ -98,7 +109,6 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="12dp"
             android:visibility="gone">
 
             <TextView
@@ -107,7 +117,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:text="@string/widget_item_removed_title"
-                android:textColor="#FFFFFF"
+                android:textColor="#F5F5F7"
                 android:textSize="13sp" />
 
             <TextView

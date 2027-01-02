@@ -94,6 +94,8 @@ import com.example.ui.components.drawSignatureOuterGlow
 import com.example.ui.components.liquidJellyPressBloom
 import com.example.ui.components.liquidMotionEnergy
 import com.example.ui.components.liquidPressBloom
+import com.example.ui.components.liquidPressContentTint
+import com.example.ui.components.rememberLiquidJellyPhysics
 import com.example.ui.components.rememberWideTechnoMetrics
 import com.example.ui.components.rememberWoodwardMetrics
 import com.example.ui.theme.AppTheme
@@ -289,8 +291,7 @@ fun ThemeSelectorModal(
                     translationY = -slideOffsetPx * (1f - yRaw)
                     alpha = (minOf(xClamped, yClamped) / 0.20f).coerceIn(0f, 1f)
                 }
-                .clip(cardShape)
-                .background(cardBgColor)
+                .background(cardBgColor, cardShape)
                 .drawWithContent {
                     drawContent()
                     // Dynamic specular hairline rim catching light as the glass stretches
@@ -324,13 +325,13 @@ fun ThemeSelectorModal(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .padding(vertical = 18.dp)
             ) {
                 // Header with subtle GPU glide
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                        .padding(horizontal = 20.dp, vertical = 2.dp)
                         .graphicsLayer {
                             val c = contentState.value.coerceIn(0f, 1.05f)
                             val reveal = ((c - 0.08f) / 0.65f).coerceIn(0f, 1f)
@@ -358,14 +359,16 @@ fun ThemeSelectorModal(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Scrollable Theme Preview List (Portrait) or 2-Column Grid (Landscape)
+                // Horizontal padding placed after verticalScroll so pressed card halos never clip
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (isLandscape) {
@@ -524,6 +527,7 @@ private fun ThemePreviewOption(
     val shape = RoundedCornerShape(18.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
+    val cardPhysics = rememberLiquidJellyPhysics()
     val isLight = AppTheme.isLight
     val staggerStart = (itemIndex * 0.042f).coerceAtMost(0.28f)
 
@@ -543,9 +547,11 @@ private fun ThemePreviewOption(
             .liquidPressBloom(
                 interactionSource = interactionSource,
                 shape = shape,
-                expandAmount = 0.04f,
+                expandAmount = 0.035f,
                 shadowCornerRadius = 18.dp,
-                consumeDragInsideDetach = false
+                consumeDragInsideDetach = false,
+                enableStretch = true,
+                externalPhysics = cardPhysics
             )
             .clip(shape)
             .background(
@@ -679,15 +685,20 @@ private fun ThemePreviewOption(
                     fontFamily = AppTheme.fontFamily,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.liquidPressContentTint(
+                        interactionSource = interactionSource,
+                        physics = cardPhysics
+                    )
                 )
                 Text(
                     text = theme.subtitle,
                     color = AppTheme.secondaryText,
                     fontSize = if (isCompact) 11.sp else 12.sp,
+                    lineHeight = 16.sp,
                     fontFamily = AppTheme.fontFamily,
                     fontWeight = FontWeight.Normal,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

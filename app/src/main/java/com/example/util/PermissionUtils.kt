@@ -190,13 +190,20 @@ fun getExactUsageMap(context: Context, startTime: Long, endTime: Long): Map<Stri
     }
 
     // For the final still-open session at endTime:
-    // Verify screen is interactive and keyguard is not locked before crediting time up to endTime.
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-    val isInteractiveNow = powerManager?.isInteractive == true
-    val isUnlockedNow = keyguardManager?.isKeyguardLocked != true
+    // For live queries (endTime near now), verify screen is interactive and unlocked right now.
+    // For historical windows (endTime in the past), rely on the event stream's interactive/keyguard state.
+    val isLiveWindow = kotlin.math.abs(System.currentTimeMillis() - endTime) <= 5_000L
+    val canCloseLive = if (isLiveWindow) {
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isInteractiveNow = powerManager?.isInteractive == true
+        val isUnlockedNow = keyguardManager?.isKeyguardLocked != true
+        isInteractiveNow && isUnlockedNow
+    } else {
+        true
+    }
 
-    if (isInteractiveNow && isUnlockedNow && isScreenInteractive && !isKeyguardLocked && currentForegroundPkg != null) {
+    if (canCloseLive && isScreenInteractive && !isKeyguardLocked && currentForegroundPkg != null) {
         val effectiveStart = maxOf(sessionStartTime, startTime)
         val effectiveEnd = endTime
         if (effectiveEnd > effectiveStart) {

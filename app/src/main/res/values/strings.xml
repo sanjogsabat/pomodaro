@@ -44,4 +44,6 @@
     <string name="widget_preview_limit_desc">App Limit 4×2 widget preview</string>
     <string name="widget_preview_timer_2x2_desc">Focus Timer 2×2 widget preview</string>
     <string name="widget_preview_timer_4x2_desc">Focus Timer 4×2 widget preview</string>
+
+    <string name="accessibility_blocker_description">Detects restricted apps across normal, split-screen, and pop-up windows to show your focus screen instantly.</string>
 </resources>

@@ -127,6 +127,7 @@ import com.example.ui.components.liquidPressBloom
 import com.example.ui.components.liquidPressContentTint
 import com.example.ui.components.rememberActiveTickTransition
 import com.example.ui.components.rememberClockContentAspectRatio
+import com.example.ui.components.rememberLiquidJellyPhysics
 import com.example.ui.components.rulerTargetActiveIndex
 import com.example.ui.theme.AppTheme
 import kotlinx.coroutines.launch
@@ -615,6 +616,9 @@ private fun TopBarButtons(
         showActiveDot = isSoundActive,
         activeDotColor = AppTheme.accentAmber,
         pressedScale = 0.90f,
+        pressExpandAmount = 0.10f,
+        pressBloomPrimaryAlpha = 0.26f,
+        pressBloomSecondaryAlpha = 0.15f,
         testTag = "sound_mode_button"
     )
 
@@ -630,10 +634,11 @@ private fun TopBarButtons(
         iconSize = iconSize,
         pressedScale = 0.90f,
         useLiquidTriggerPress = true,
+        pressExpandAmount = 0.10f,
         pressBloomPrimaryColor = AppTheme.accentAmber,
         pressBloomSecondaryColor = AppTheme.accentCoral,
-        pressBloomPrimaryAlpha = 0.34f,
-        pressBloomSecondaryAlpha = 0.18f,
+        pressBloomPrimaryAlpha = 0.26f,
+        pressBloomSecondaryAlpha = 0.15f,
         testTag = "theme_button",
         modifier = Modifier
             .onGloballyPositioned { coords ->
@@ -664,6 +669,9 @@ private fun TopBarButtons(
         touchTargetSize = touchTargetSize,
         iconSize = iconSize,
         pressedScale = 0.90f,
+        pressExpandAmount = 0.10f,
+        pressBloomPrimaryAlpha = 0.26f,
+        pressBloomSecondaryAlpha = 0.15f,
         testTag = "settings_button"
     )
 
@@ -692,6 +700,9 @@ private fun TopBarButtons(
         showActiveDot = autoAdvance,
         activeDotColor = AppTheme.accentAmber,
         pressedScale = 0.90f,
+        pressExpandAmount = 0.10f,
+        pressBloomPrimaryAlpha = 0.26f,
+        pressBloomSecondaryAlpha = 0.15f,
         testTag = "auto_advance_button"
     )
 }
@@ -1010,6 +1021,7 @@ private fun BottomControlButtons(
                 val isPrimary = idx == 0
                 val staggerStart = (idx * 0.042f).coerceAtMost(0.28f)
                 val pillInteraction = remember { MutableInteractionSource() }
+                val pillPhysics = rememberLiquidJellyPhysics()
 
                 Box(
                     modifier = Modifier
@@ -1030,7 +1042,8 @@ private fun BottomControlButtons(
                             interactionSource = pillInteraction,
                             shape = CircleShape,
                             expandAmount = 0.08f,
-                            consumeDragInsideDetach = true
+                            consumeDragInsideDetach = true,
+                            externalPhysics = pillPhysics
                         )
                         .clip(CircleShape)
                         .background(pillBgColor)
@@ -1045,11 +1058,23 @@ private fun BottomControlButtons(
                                 (abs(xClamped - yClamped) * 1.9f).coerceIn(0f, 1f)
                             ).coerceIn(0f, 1f)
                             val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                            val restingTopRim = if (isPrimary) amberAccent.copy(alpha = 0.45f) else glassTop
+                            val restingBottomRim = if (isPrimary) amberAccent.copy(alpha = 0.45f) else glassBottom
+                            val activeTopRim = if (isPrimary) {
+                                if (isLight) coralAccent.copy(alpha = 0.68f) else amberAccent.copy(alpha = 0.85f)
+                            } else {
+                                peakRim
+                            }
+                            val activeBottomRim = if (isPrimary) {
+                                if (isLight) coralAccent.copy(alpha = 0.52f) else amberAccent.copy(alpha = 0.64f)
+                            } else {
+                                peakRim.copy(alpha = 0.14f)
+                            }
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
-                                        lerp(glassTop, peakRim, energy),
-                                        lerp(glassBottom, peakRim.copy(alpha = 0.14f), energy)
+                                        lerp(restingTopRim, activeTopRim, energy),
+                                        lerp(restingBottomRim, activeBottomRim, energy)
                                     )
                                 ),
                                 cornerRadius = corner,
@@ -1083,7 +1108,10 @@ private fun BottomControlButtons(
                                     rotationZ = t * 45f
                                     alpha = (1f - t * 1.6f).coerceIn(0f, 1f)
                                 }
-                                .liquidPressContentTint(interactionSource = pillInteraction)
+                                .liquidPressContentTint(
+                                    interactionSource = pillInteraction,
+                                    physics = pillPhysics
+                                )
                         )
                         Icon(
                             imageVector = Icons.Default.Pause,
@@ -1099,7 +1127,10 @@ private fun BottomControlButtons(
                                     rotationZ = (1f - t) * -45f
                                     alpha = ((t - 0.30f) / 0.70f).coerceIn(0f, 1f)
                                 }
-                                .liquidPressContentTint(interactionSource = pillInteraction)
+                                .liquidPressContentTint(
+                                    interactionSource = pillInteraction,
+                                    physics = pillPhysics
+                                )
                         )
                     } else {
                         val icon = when (idx) {
@@ -1118,7 +1149,10 @@ private fun BottomControlButtons(
                             tint = AppTheme.iconTint,
                             modifier = Modifier
                                 .size(22.dp)
-                                .liquidPressContentTint(interactionSource = pillInteraction)
+                                .liquidPressContentTint(
+                                    interactionSource = pillInteraction,
+                                    physics = pillPhysics
+                                )
                         )
                     }
                 }

@@ -47,6 +47,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -237,6 +238,9 @@ fun PomodoroApp(
     val heartState by viewModel.heartState.collectAsState()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsState()
     val isThemeModalOpen by viewModel.isThemeModalOpen.collectAsState()
+    val todayInsights by viewModel.todayInsights.collectAsState()
+    val weekInsights by viewModel.weekInsights.collectAsState()
+    val personalInsights by viewModel.personalInsights.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -585,7 +589,11 @@ fun PomodoroApp(
                                     }
                                 ),
                             selectedTab = viewModel.insightsTab.value,
-                            onTabSelected = { viewModel.setInsightsTab(it) }
+                            onTabSelected = { viewModel.setInsightsTab(it) },
+                            todayInsights = todayInsights,
+                            weekInsights = weekInsights,
+                            personalInsights = personalInsights,
+                            onRefreshInsights = { viewModel.refreshInsights() }
                         )
                     }
                 }
@@ -736,7 +744,8 @@ fun PomodoroApp(
                 onSaveSettings = { viewModel.saveSettings(it) },
                 onDismiss = { viewModel.closeSettings() },
                 onHapticStep = { TactileHaptics.lightTick(view) },
-                onToggleLightMode = { viewModel.setLightMode(it) }
+                onToggleLightMode = { viewModel.setLightMode(it) },
+                personalInsights = personalInsights
             )
         }
     }

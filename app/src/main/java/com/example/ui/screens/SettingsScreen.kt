@@ -42,10 +42,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,16 +70,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.haptics.TactileHaptics
+import com.example.insights.InsightResult
+import com.example.insights.PersonalInsightsSnapshot
 import com.example.model.AmbientSound
 import com.example.model.TimerSettings
+import com.example.service.AppBlockerAccessibilityService
 import com.example.ui.components.Ios26LiquidGlassSwitch
 import com.example.ui.components.LiveAudioEqualizerGlyph
+import com.example.ui.components.MatteGlassIconButton
 import com.example.ui.components.MatteGlassSurface
 import com.example.ui.components.PrecisionRulerSlider
 import com.example.ui.components.liquidPressBloom
 import com.example.ui.components.liquidPressContentTint
+import com.example.ui.components.rememberLiquidJellyPhysics
 import com.example.ui.theme.AppTheme
 import kotlin.math.roundToInt
 
@@ -88,8 +98,10 @@ fun SettingsScreen(
     onSaveSettings: (TimerSettings) -> Unit,
     onDismiss: () -> Unit,
     onHapticStep: () -> Unit,
-    onToggleLightMode: ((Boolean) -> Unit)? = null
+    onToggleLightMode: ((Boolean) -> Unit)? = null,
+    personalInsights: PersonalInsightsSnapshot = PersonalInsightsSnapshot.empty()
 ) {
+    val sweetSpotMinutes = (personalInsights.sweetSpot as? InsightResult.Ready)?.data?.recommendedMinutes
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -109,6 +121,30 @@ fun SettingsScreen(
     var ambientVolume by remember { mutableFloatStateOf(currentSettings.ambientVolume) }
 
     var showWidgetGallery by remember { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var accessibilityEnabled by remember {
+        mutableStateOf(AppBlockerAccessibilityService.isEnabled(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessibilityEnabled = AppBlockerAccessibilityService.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val handleOpenAccessibilitySettings: () -> Unit = {
+        TactileHaptics.lightTick(view)
+        try {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {}
+    }
 
     // Smooth entry settle (paired with MainActivity's AnimatedVisibility)
     var entered by remember { mutableStateOf(false) }
@@ -203,48 +239,26 @@ fun SettingsScreen(
                     letterSpacing = (-0.5).sp
                 )
 
-                val closeInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable(
-                            interactionSource = closeInteraction,
-                            indication = null
-                        ) {
-                            TactileHaptics.lightTick(view)
-                            persistSettings()
-                            onDismiss()
-                        }
-                        .testTag("close_settings_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    MatteGlassSurface(
-                        shape = CircleShape,
-                        backgroundColor = AppTheme.topBarButtonBg,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .liquidPressBloom(
-                                interactionSource = closeInteraction,
-                                shape = CircleShape,
-                                expandAmount = 0.10f,
-                                consumeDragInsideDetach = true
-                            )
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close Settings",
-                                tint = AppTheme.primaryText,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .liquidPressContentTint(interactionSource = closeInteraction)
-                            )
-                        }
-                    }
-                }
+                MatteGlassIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close Settings",
+                    onClick = {
+                        persistSettings()
+                        onDismiss()
+                    },
+                    tint = AppTheme.primaryText,
+                    borderColor = AppTheme.cardBorder,
+                    backgroundColor = AppTheme.topBarButtonBg,
+                    size = 38.dp,
+                    touchTargetSize = 48.dp,
+                    iconSize = 18.dp,
+                    triggerHaptic = true,
+                    pressExpandAmount = 0.10f,
+                    pressBloomPrimaryAlpha = 0.26f,
+                    pressBloomSecondaryAlpha = 0.15f,
+                    consumeDragInsideDetach = true,
+                    testTag = "close_settings_button"
+                )
             }
 
             // Scrollable Grouped Content (auto-saves on every change)
@@ -267,6 +281,7 @@ fun SettingsScreen(
                             shortBreakMins = shortBreakMins,
                             longBreakMins = longBreakMins,
                             longInterval = longInterval,
+                            sweetSpotFocusMinutes = sweetSpotMinutes,
                             onFocusChange = { focusMins = it; persistSettings(); onHapticStep() },
                             onShortBreakChange = { shortBreakMins = it; persistSettings(); onHapticStep() },
                             onLongBreakChange = { longBreakMins = it; persistSettings(); onHapticStep() },
@@ -306,6 +321,11 @@ fun SettingsScreen(
                                 showWidgetGallery = true
                             }
                         )
+
+                        AccessibilityProtectionCard(
+                            isEnabled = accessibilityEnabled,
+                            onClick = handleOpenAccessibilitySettings
+                        )
                         Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
@@ -323,6 +343,7 @@ fun SettingsScreen(
                         shortBreakMins = shortBreakMins,
                         longBreakMins = longBreakMins,
                         longInterval = longInterval,
+                        sweetSpotFocusMinutes = sweetSpotMinutes,
                         onFocusChange = { focusMins = it; persistSettings(); onHapticStep() },
                         onShortBreakChange = { shortBreakMins = it; persistSettings(); onHapticStep() },
                         onLongBreakChange = { longBreakMins = it; persistSettings(); onHapticStep() },
@@ -355,6 +376,11 @@ fun SettingsScreen(
                             TactileHaptics.lightTick(view)
                             showWidgetGallery = true
                         }
+                    )
+
+                    AccessibilityProtectionCard(
+                        isEnabled = accessibilityEnabled,
+                        onClick = handleOpenAccessibilitySettings
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -405,6 +431,7 @@ private fun TimersGroupCard(
     shortBreakMins: Int,
     longBreakMins: Int,
     longInterval: Int,
+    sweetSpotFocusMinutes: Int? = null,
     onFocusChange: (Int) -> Unit,
     onShortBreakChange: (Int) -> Unit,
     onLongBreakChange: (Int) -> Unit,
@@ -414,6 +441,7 @@ private fun TimersGroupCard(
         SettingsSectionHeader(title = "TIMERS")
         MatteGlassSurface(
             shape = RoundedCornerShape(22.dp),
+            clipContent = false,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -429,6 +457,7 @@ private fun TimersGroupCard(
                     valueRange = 1..120,
                     onValueChange = onFocusChange,
                     accentActiveTip = true,
+                    sweetSpotValue = sweetSpotFocusMinutes,
                     testTag = "slider_focus"
                 )
                 PrecisionRulerSlider(
@@ -477,6 +506,7 @@ private fun PreferencesGroupCard(
         SettingsSectionHeader(title = "PREFERENCES")
         MatteGlassSurface(
             shape = RoundedCornerShape(22.dp),
+            clipContent = false,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -536,22 +566,30 @@ private fun PreferenceToggleRow(
     testTag: String
 ) {
     val rowInteraction = remember { MutableInteractionSource() }
+    val rowPhysics = rememberLiquidJellyPhysics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidPressBloom(
-                interactionSource = rowInteraction,
-                shape = RoundedCornerShape(16.dp),
-                expandAmount = 0.025f,
-                enableStretch = false
-            )
             .clickable(
                 interactionSource = rowInteraction,
                 indication = null
             ) {
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .liquidPressBloom(
+                interactionSource = rowInteraction,
+                shape = RoundedCornerShape(16.dp),
+                expandAmount = 0.02f,
+                whiteAlpha = 0.14f,
+                amberAlpha = 0.08f,
+                shadowCornerRadius = 16.dp,
+                consumeDragInsideDetach = false,
+                clipBeforeTransform = false,
+                enableStretch = true,
+                externalPhysics = rowPhysics
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -571,7 +609,11 @@ private fun PreferenceToggleRow(
                     color = AppTheme.primaryText,
                     fontSize = 15.sp,
                     fontFamily = AppTheme.fontFamily,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.liquidPressContentTint(
+                        interactionSource = rowInteraction,
+                        physics = rowPhysics
+                    )
                 )
                 if (showActiveAccentDot) {
                     AnimatedVisibility(
@@ -810,14 +852,17 @@ private fun AmbientSoundPill(
     val isLight = AppTheme.isLight
 
     val targetBg = when {
+        isSelected && isOff -> AppTheme.selectedPillBg
         isSelected -> AppTheme.accentAmber
         else -> if (isLight) Color(0xFFEAEAEF) else Color(0xFF1A1A1E)
     }
     val targetBorder = when {
+        isSelected && isOff -> AppTheme.glassBorderTopColor
         isSelected -> AppTheme.accentAmber
         else -> if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.08f)
     }
     val targetText = when {
+        isSelected && isOff -> AppTheme.primaryText
         isSelected -> AppTheme.primaryActionContent
         else -> AppTheme.secondaryText
     }
@@ -827,6 +872,7 @@ private fun AmbientSoundPill(
     val textColor by animateColorAsState(targetText, tween(180), label = "sound_pill_text")
 
     val interactionSource = remember { MutableInteractionSource() }
+    val pillPhysics = rememberLiquidJellyPhysics()
     val isPressed by interactionSource.collectIsPressedAsState()
 
     LaunchedEffect(isPressed) {
@@ -858,11 +904,13 @@ private fun AmbientSoundPill(
                 .liquidPressBloom(
                     interactionSource = interactionSource,
                     shape = CircleShape,
-                    expandAmount = 0.075f,
+                    expandAmount = 0.06f,
                     restingShadowIntensity = neighborDepth,
                     shadowOffsetX = if (isPressed) 0.dp else shadowOffsetX,
                     shadowOffsetY = if (isPressed) 0.dp else shadowOffsetY,
-                    enableStretch = false
+                    consumeDragInsideDetach = false,
+                    enableStretch = true,
+                    externalPhysics = pillPhysics
                 )
                 .clip(CircleShape)
                 .background(btnBg)
@@ -889,8 +937,11 @@ private fun AmbientSoundPill(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (!isSelected) {
-                    Modifier.liquidPressContentTint(interactionSource = interactionSource)
+                modifier = if (!isSelected || isOff) {
+                    Modifier.liquidPressContentTint(
+                        interactionSource = interactionSource,
+                        physics = pillPhysics
+                    )
                 } else {
                     Modifier
                 }
@@ -904,6 +955,7 @@ private fun WidgetsSectionCard(
     onOpenWidgets: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val cardPhysics = rememberLiquidJellyPhysics()
 
     Column {
         SettingsSectionHeader(title = stringResource(R.string.settings_widgets_section))
@@ -915,9 +967,11 @@ private fun WidgetsSectionCard(
                 .liquidPressBloom(
                     interactionSource = interactionSource,
                     shape = RoundedCornerShape(22.dp),
-                    expandAmount = 0.035f,
+                    expandAmount = 0.03f,
                     shadowCornerRadius = 22.dp,
-                    enableStretch = false
+                    consumeDragInsideDetach = false,
+                    enableStretch = true,
+                    externalPhysics = cardPhysics
                 )
                 .clickable(
                     interactionSource = interactionSource,
@@ -959,7 +1013,11 @@ private fun WidgetsSectionCard(
                         color = AppTheme.primaryText,
                         fontSize = 15.sp,
                         fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = interactionSource,
+                            physics = cardPhysics
+                        )
                     )
                     Text(
                         text = stringResource(R.string.settings_add_widgets_subtitle),
@@ -976,8 +1034,128 @@ private fun WidgetsSectionCard(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = AppTheme.secondaryText,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .liquidPressContentTint(
+                            interactionSource = interactionSource,
+                            physics = cardPhysics
+                        )
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityProtectionCard(
+    isEnabled: Boolean,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardPhysics = rememberLiquidJellyPhysics()
+    val statusColor = if (isEnabled) AppTheme.accentAmber else AppTheme.secondaryText
+    val statusBg = if (isEnabled) {
+        AppTheme.accentAmber.copy(alpha = 0.14f)
+    } else {
+        AppTheme.recessedTrackColor
+    }
+    val statusBorder = if (isEnabled) {
+        AppTheme.accentAmber.copy(alpha = 0.45f)
+    } else {
+        AppTheme.cardBorder
+    }
+
+    Column {
+        SettingsSectionHeader(title = "APP BLOCKER PROTECTION")
+        MatteGlassSurface(
+            shape = RoundedCornerShape(22.dp),
+            clipContent = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidPressBloom(
+                    interactionSource = interactionSource,
+                    shape = RoundedCornerShape(22.dp),
+                    expandAmount = 0.03f,
+                    shadowCornerRadius = 22.dp,
+                    consumeDragInsideDetach = false,
+                    enableStretch = true,
+                    externalPhysics = cardPhysics
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .testTag("accessibility_protection_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppTheme.recessedTrackColor)
+                        .border(1.dp, statusBorder, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Split-Screen & Pop-Up Protection",
+                        color = AppTheme.primaryText,
+                        fontSize = 15.sp,
+                        fontFamily = AppTheme.fontFamily,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.liquidPressContentTint(
+                            interactionSource = interactionSource,
+                            physics = cardPhysics
+                        )
+                    )
+                    Text(
+                        text = "Instant blocking across all window modes",
+                        color = AppTheme.secondaryText,
+                        fontSize = 12.sp,
+                        fontFamily = AppTheme.fontFamily,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(statusBg)
+                        .border(1.dp, statusBorder, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isEnabled) "Enabled" else "Needed",
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        fontFamily = AppTheme.fontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

@@ -8,16 +8,12 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,27 +29,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,15 +65,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.haptics.TactileHaptics
-import com.example.ui.components.MatteGlassSurface
-import com.example.ui.components.liquidPressBloom
-import com.example.ui.components.liquidPressContentTint
 import com.example.ui.theme.AppTheme
 import com.example.widget.BlockWidgetProvider
 import com.example.widget.GoalHeatmapWidgetProvider
@@ -82,15 +83,22 @@ import com.example.widget.LimitWidgetProvider
 import com.example.widget.TimerWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
-private data class WidgetGalleryEntry(
+private val WarmAmber = Color(0xFFF2A365)
+private val HeaderSurface = Color(0xFF0A0A0C)
+private val HeaderDivider = Color(0x14FFFFFF)
+private val SubtitleMuted = Color(0xFF8E8E93)
+
+private data class WidgetGallerySectionData(
     val id: String,
-    val titleRes: Int,
-    val descRes: Int,
-    val sizeBadge: String,
+    val title: String,
+    val subtitle: String,
     val testTag: String,
     val providerClass: Class<out AppWidgetProvider>,
-    val preview: @Composable () -> Unit
+    val preview2x2: @Composable () -> Unit,
+    val preview2x3: @Composable () -> Unit,
+    val preview2x4: @Composable () -> Unit
 )
 
 @Composable
@@ -107,57 +115,47 @@ fun WidgetGalleryScreen(
         onDismiss()
     }
 
-    var revealed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        revealed = true
-    }
-
-    val entries = remember {
+    val sections = remember {
         listOf(
-            WidgetGalleryEntry(
-                id = "goal_heatmap",
-                titleRes = R.string.widget_goal_heatmap_title,
-                descRes = R.string.widget_goal_heatmap_desc,
-                sizeBadge = "4×2",
+            WidgetGallerySectionData(
+                id = "goal",
+                title = "GOAL WIDGET (HABIT TRACKING)",
+                subtitle = "Track consistency and streaks",
                 testTag = "add_widget_goal",
                 providerClass = GoalHeatmapWidgetProvider::class.java,
-                preview = { GoalHeatmapWidgetPreview() }
+                preview2x2 = { GoalPreview2x2() },
+                preview2x3 = { GoalPreview2x3() },
+                preview2x4 = { GoalPreview2x4() }
             ),
-            WidgetGalleryEntry(
-                id = "focus_block",
-                titleRes = R.string.widget_block_title,
-                descRes = R.string.widget_block_desc,
-                sizeBadge = "4×2",
+            WidgetGallerySectionData(
+                id = "block",
+                title = "BLOCK WIDGET (APP RESTRICTIONS)",
+                subtitle = "Enforce study, focus, and restrictions",
                 testTag = "add_widget_block",
                 providerClass = BlockWidgetProvider::class.java,
-                preview = { BlockWidgetPreview() }
+                preview2x2 = { BlockPreview2x2() },
+                preview2x3 = { BlockPreview2x3() },
+                preview2x4 = { BlockPreview2x4() }
             ),
-            WidgetGalleryEntry(
-                id = "app_limit",
-                titleRes = R.string.widget_limit_title,
-                descRes = R.string.widget_limit_desc,
-                sizeBadge = "4×2",
+            WidgetGallerySectionData(
+                id = "limit",
+                title = "LIMIT WIDGET (APP TIME LIMITS)",
+                subtitle = "Stay on top of screen time caps",
                 testTag = "add_widget_limit",
                 providerClass = LimitWidgetProvider::class.java,
-                preview = { LimitWidgetPreview() }
+                preview2x2 = { LimitPreview2x2() },
+                preview2x3 = { LimitPreview2x3() },
+                preview2x4 = { LimitPreview2x4() }
             ),
-            WidgetGalleryEntry(
-                id = "timer_4x2",
-                titleRes = R.string.widget_timer_title,
-                descRes = R.string.widget_timer_desc,
-                sizeBadge = "4×2",
-                testTag = "add_widget_timer_4x2",
+            WidgetGallerySectionData(
+                id = "timer",
+                title = "TIMER WIDGET (FOCUS TIMER)",
+                subtitle = "Independent Pomodoro & focus timer",
+                testTag = "add_widget_timer",
                 providerClass = TimerWidgetProvider::class.java,
-                preview = { TimerWidget4x2Preview() }
-            ),
-            WidgetGalleryEntry(
-                id = "timer_2x2",
-                titleRes = R.string.widget_timer_title,
-                descRes = R.string.widget_timer_desc,
-                sizeBadge = "2×2",
-                testTag = "add_widget_timer_2x2",
-                providerClass = TimerWidgetProvider::class.java,
-                preview = { TimerWidget2x2Preview() }
+                preview2x2 = { TimerPreview2x2() },
+                preview2x3 = { TimerPreview2x3() },
+                preview2x4 = { TimerPreview2x4() }
             )
         )
     }
@@ -165,7 +163,7 @@ fun WidgetGalleryScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AppTheme.background)
+            .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -174,385 +172,372 @@ fun WidgetGalleryScreen(
             .testTag("widget_gallery_screen")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Minimal Header: Title + subtitle left, 38dp matte-glass close circle right
-            Row(
+            // Clean minimal top header (ZERO category filter chips)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(HeaderSurface)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.widget_gallery_title),
-                        color = AppTheme.primaryText,
-                        fontSize = 26.sp,
-                        fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = stringResource(R.string.widget_gallery_subtitle),
-                        color = AppTheme.secondaryText,
-                        fontSize = 13.sp,
-                        fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                val closeInteraction = remember { MutableInteractionSource() }
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = closeInteraction,
-                            indication = null
-                        ) {
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
                             TactileHaptics.lightTick(view)
                             onDismiss()
-                        }
-                        .testTag("close_widget_gallery_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    MatteGlassSurface(
-                        shape = CircleShape,
-                        backgroundColor = AppTheme.topBarButtonBg,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .liquidPressBloom(
-                                interactionSource = closeInteraction,
-                                shape = CircleShape,
-                                expandAmount = 0.10f,
-                                consumeDragInsideDetach = true
-                            )
+                        },
+                        modifier = Modifier.testTag("close_widget_gallery_button")
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.widget_gallery_close),
-                                tint = AppTheme.primaryText,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .liquidPressContentTint(interactionSource = closeInteraction)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.widget_gallery_close),
+                            tint = WarmAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                }
-            }
 
-            if (isLandscape) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    itemsIndexed(entries, key = { _, item -> item.id }) { index, entry ->
-                        StaggeredWidgetCard(
-                            visible = revealed,
-                            index = index
-                        ) {
-                            WidgetGalleryItemCard(
-                                entry = entry,
-                                onAddClick = {
-                                    TactileHaptics.lightTick(view)
-                                    pinAppWidget(context, entry.providerClass)
-                                }
-                            )
-                        }
-                    }
-                    item(span = { GridItemSpan(2) }) {
-                        TimerResizeHintPill()
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .widthIn(max = 600.dp)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        itemsIndexed(entries, key = { _, item -> item.id }) { index, entry ->
-                            StaggeredWidgetCard(
-                                visible = revealed,
-                                index = index
-                            ) {
-                                WidgetGalleryItemCard(
-                                    entry = entry,
-                                    onAddClick = {
-                                        TactileHaptics.lightTick(view)
-                                        pinAppWidget(context, entry.providerClass)
-                                    }
-                                )
-                            }
-                        }
-                        item {
-                            TimerResizeHintPill()
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+                    Spacer(modifier = Modifier.width(4.dp))
 
-@Composable
-private fun StaggeredWidgetCard(
-    visible: Boolean,
-    index: Int,
-    content: @Composable () -> Unit
-) {
-    var itemVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible && !itemVisible) {
-            delay(35L * index)
-            itemVisible = true
-        }
-    }
-
-    AnimatedVisibility(
-        visible = itemVisible,
-        enter = fadeIn(tween(220)) +
-            slideInVertically(
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 360f),
-                initialOffsetY = { it / 10 }
-            )
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun WidgetGalleryItemCard(
-    entry: WidgetGalleryEntry,
-    onAddClick: () -> Unit
-) {
-    val previewTrayShape = RoundedCornerShape(18.dp)
-    var showAddedFeedback by remember { mutableStateOf(false) }
-    val previewPulse = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
-
-    val addPillBg by animateColorAsState(
-        targetValue = if (showAddedFeedback) AppTheme.elevatedSurfaceColor else AppTheme.primaryActionBg,
-        animationSpec = tween(180),
-        label = "widget_add_bg"
-    )
-    val addPillBorder by animateColorAsState(
-        targetValue = if (showAddedFeedback) AppTheme.accentAmber else Color.Transparent,
-        animationSpec = tween(180),
-        label = "widget_add_border"
-    )
-    val addPillContent by animateColorAsState(
-        targetValue = if (showAddedFeedback) AppTheme.accentAmber else AppTheme.primaryActionContent,
-        animationSpec = tween(180),
-        label = "widget_add_content"
-    )
-
-    val addInteraction = remember { MutableInteractionSource() }
-
-    MatteGlassSurface(
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            // Metadata + Add action row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(entry.titleRes),
-                            color = AppTheme.primaryText,
-                            fontSize = 16.sp,
+                            text = "Add Widget",
+                            color = Color.White,
+                            fontSize = 19.sp,
                             fontFamily = AppTheme.fontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(AppTheme.recessedTrackColor)
-                                .border(1.dp, AppTheme.cardBorder, CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = entry.sizeBadge,
-                                color = if (AppTheme.isLight) AppTheme.secondaryText else Color(0xFFA1A1AA),
-                                fontSize = 11.sp,
-                                fontFamily = AppTheme.fontFamily,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = "Tap to select and add to your home screen",
+                            color = SubtitleMuted,
+                            fontSize = 12.sp,
+                            fontFamily = AppTheme.fontFamily,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = stringResource(entry.descRes),
-                        color = AppTheme.secondaryText,
-                        fontSize = 12.sp,
-                        fontFamily = AppTheme.fontFamily,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
-                // 48dp minimum interactive touch target wrapping the compact + Add / ✓ Added pill
-                Box(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = addInteraction,
-                            indication = null
-                        ) {
-                            onAddClick()
-                            scope.launch {
-                                showAddedFeedback = true
-                                launch {
-                                    previewPulse.snapTo(1f)
-                                    previewPulse.animateTo(1.02f, spring(dampingRatio = 0.65f, stiffness = 500f))
-                                    previewPulse.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 360f))
-                                }
-                                delay(750L)
-                                showAddedFeedback = false
-                            }
-                        }
-                        .testTag(entry.testTag),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .liquidPressBloom(
-                                interactionSource = addInteraction,
-                                shape = CircleShape,
-                                expandAmount = 0.09f,
-                                consumeDragInsideDetach = true
-                            )
-                            .clip(CircleShape)
-                            .background(addPillBg)
-                            .border(1.dp, addPillBorder, CircleShape)
-                            .padding(horizontal = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = showAddedFeedback,
-                            transitionSpec = {
-                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(150))) togetherWith
-                                    (fadeOut(tween(110)) + scaleOut(targetScale = 0.85f, animationSpec = tween(110)))
-                            },
-                            label = "widget_add_state"
-                        ) { added ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.liquidPressContentTint(
-                                    interactionSource = addInteraction,
-                                    activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = if (added) Icons.Rounded.Check else Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = addPillContent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (added) "Added" else stringResource(R.string.widget_gallery_add),
-                                    color = addPillContent,
-                                    fontSize = 13.sp,
-                                    fontFamily = AppTheme.fontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
+                HorizontalDivider(thickness = 1.dp, color = HeaderDivider)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Inset frosted showcase frame pulsing subtly on pin tap
+            // Vertically scrollable showcase of the 4 widget sections
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = previewPulse.value
-                        scaleY = previewPulse.value
-                    }
-                    .clip(previewTrayShape)
-                    .background(AppTheme.widgetTrayBgColor)
-                    .border(1.dp, AppTheme.widgetTrayBorderColor, previewTrayShape)
-                    .padding(14.dp),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
             ) {
-                entry.preview()
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    contentPadding = PaddingValues(top = 22.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.spacedBy(28.dp)
+                ) {
+                    items(sections, key = { it.id }) { section ->
+                        WidgetGalleryCarouselSection(
+                            section = section,
+                            onAddClick = {
+                                TactileHaptics.lightTick(view)
+                                pinAppWidget(context, section.providerClass)
+                            }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TimerResizeHintPill() {
-    MatteGlassSurface(
-        shape = CircleShape,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun WidgetGalleryCarouselSection(
+    section: WidgetGallerySectionData,
+    onAddClick: () -> Unit
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+
+    // Trigger tactile light tick when user settles on a new size (skipping initial composition)
+    var lastSettledPage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != lastSettledPage) {
+            lastSettledPage = pagerState.settledPage
+            TactileHaptics.lightTick(view)
+        }
+    }
+
+    val currentSizeLabel = when (pagerState.currentPage) {
+        0 -> WidgetPreviewSize.SMALL_2X2.label
+        1 -> WidgetPreviewSize.MEDIUM_2X3.label
+        else -> WidgetPreviewSize.LARGE_2X4.label
+    }
+
+    var showAddedFeedback by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Section header with single dynamic amber size badge
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                tint = AppTheme.accentAmber,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = stringResource(R.string.widget_gallery_timer_resize_hint),
-                color = AppTheme.secondaryText,
-                fontSize = 12.sp,
-                fontFamily = AppTheme.fontFamily,
-                fontWeight = FontWeight.Normal
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = section.title,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontFamily = AppTheme.fontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = section.subtitle,
+                    color = SubtitleMuted,
+                    fontSize = 11.sp,
+                    fontFamily = AppTheme.fontFamily,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Single dynamic size pill (replaces 3 static chips)
+            val badgeShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .clip(badgeShape)
+                    .background(WarmAmber.copy(alpha = 0.10f))
+                    .border(1.dp, WarmAmber.copy(alpha = 0.50f), badgeShape)
+                    .padding(horizontal = 10.dp, vertical = 4.5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = currentSizeLabel,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        (slideInVertically(tween(180)) { if (forward) it / 2 else -it / 2 } + fadeIn(tween(180))) togetherWith
+                            (slideOutVertically(tween(180)) { if (forward) -it / 2 else it / 2 } + fadeOut(tween(150)))
+                    },
+                    label = "dynamic_size_badge_${section.id}"
+                ) { sizeLabel ->
+                    Text(
+                        text = sizeLabel,
+                        color = WarmAmber,
+                        fontSize = 11.sp,
+                        fontFamily = AppTheme.fontFamily,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Reusable floating-center + dim side-glimpse horizontal carousel
+        WidgetSizePreviewCarousel(
+            pagerState = pagerState,
+            preview2x2 = section.preview2x2,
+            preview2x3 = section.preview2x3,
+            preview2x4 = section.preview2x4,
+            onSidePreviewClick = { targetPage ->
+                scope.launch {
+                    pagerState.animateScrollToPage(targetPage)
+                }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Centered warm-amber matte pill action button ("Add Widget")
+        val addBorder by animateColorAsState(
+            targetValue = if (showAddedFeedback) WarmAmber else WarmAmber.copy(alpha = 0.40f),
+            animationSpec = tween(160),
+            label = "add_btn_border_${section.id}"
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        onAddClick()
+                        scope.launch {
+                            showAddedFeedback = true
+                            delay(750L)
+                            showAddedFeedback = false
+                        }
+                    }
+                    .testTag(section.testTag),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(WarmAmber.copy(alpha = 0.15f))
+                        .border(1.dp, addBorder, CircleShape)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    AnimatedContent(
+                        targetState = showAddedFeedback,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                        label = "add_btn_label_${section.id}"
+                    ) { added ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (added) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = WarmAmber,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = if (added) "Added" else "Add Widget",
+                                color = WarmAmber,
+                                fontSize = 12.sp,
+                                fontFamily = AppTheme.fontFamily,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetSizePreviewCarousel(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    preview2x2: @Composable () -> Unit,
+    preview2x3: @Composable () -> Unit,
+    preview2x4: @Composable () -> Unit,
+    onSidePreviewClick: (Int) -> Unit
+) {
+    val cardH = 156.dp
+    val sideScale = 0.86f
+    val visualPeekGap = 16.dp
+    val horizontalPad = 32.dp
+    val pageSpacing = 14.dp
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(cardH + 38.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val maxW = maxWidth
+        val width2x2 = 156.dp
+        val width2x3 = (maxW * 0.66f).coerceIn(216.dp, 248.dp)
+        val width2x4 = (maxW * 0.82f).coerceIn(272.dp, 316.dp)
+        val widths = listOf(width2x2, width2x3, width2x4)
+
+        val slotW = (maxW - horizontalPad * 2).coerceAtLeast(180.dp)
+        val slotStep = slotW + pageSpacing
+
+        fun pullBetween(centerPage: Int, sidePage: Int): Dp {
+            val centerW = widths[centerPage]
+            val sideVisualW = widths[sidePage] * sideScale
+            val desiredDist = centerW / 2 + visualPeekGap + sideVisualW / 2
+            return (slotStep - desiredDist).coerceAtLeast(0.dp)
+        }
+
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            contentPadding = PaddingValues(horizontal = horizontalPad),
+            pageSpacing = pageSpacing,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { clip = false }
+        ) { page ->
+            val signedOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            val absOffset = signedOffset.absoluteValue.coerceIn(0f, 1f)
+
+            val scale = lerp(1.0f, sideScale, absOffset)
+            val liftYDp = lerpDp((-6).dp, 10.dp, absOffset)
+            val alphaValue = lerp(1.0f, 0.36f, absOffset)
+            val shadowElevation = lerpDp(22.dp, 0.dp, absOffset)
+            val borderAlpha = lerp(0.20f, 0.08f, absOffset)
+
+            // Dynamically pull adjacent dim glimpses toward the focused center so 2x3 peeks cleanly next to 2x2
+            val pullDp = when {
+                signedOffset < 0f && page > 0 -> pullBetween(page - 1, page)
+                signedOffset > 0f && page < 2 -> pullBetween(page + 1, page)
+                else -> 0.dp
+            }
+            val cardWidth = widths[page]
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(1f - absOffset)
+                    .graphicsLayer {
+                        clip = false
+                        translationX = signedOffset.coerceIn(-1.5f, 1.5f) * pullDp.toPx()
+                        translationY = liftYDp.toPx()
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = alphaValue
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                WidgetPreviewCardSurface(
+                    width = cardWidth,
+                    height = cardH,
+                    shadowElevation = shadowElevation,
+                    borderAlpha = borderAlpha,
+                    modifier = if (absOffset > 0.2f) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            onSidePreviewClick(page)
+                        }
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    when (page) {
+                        0 -> preview2x2()
+                        1 -> preview2x3()
+                        else -> preview2x4()
+                    }
+                }
+            }
         }
     }
 }

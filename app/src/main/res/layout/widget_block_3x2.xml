@@ -3,131 +3,158 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_matte_glass"
     android:clipToOutline="true">
 
     <FrameLayout
         android:id="@+id/widget_block_root"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_widget_matte_glass_card"
+        android:clipToOutline="true"
+        android:padding="12dp">
 
-        <!-- Focus Block 3x2 Medium Rectangle -->
+        <!-- Focus Block 3x2 Medium Wide (Split Left Controls + Right Goal Rings + Glowing Dot Bar) -->
         <LinearLayout
             android:id="@+id/widget_block_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:orientation="vertical">
 
-            <!-- Top Row: 36dp badge + Title/subtitle + ON/OFF pill bitmap (52x26dp) -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/widget_block_cube"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:contentDescription="@string/widget_block_cube_desc"
-                    android:scaleType="fitCenter" />
-
-                <LinearLayout
-                    android:id="@+id/widget_block_header_tap"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/widget_block_title"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif-medium"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/widget_block_title"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/widget_block_subtitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="4 apps"
-                        android:textColor="#8A8A92"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/widget_block_toggle_pill"
-                    android:layout_width="52dp"
-                    android:layout_height="26dp"
-                    android:contentDescription="@string/widget_block_title"
-                    android:scaleType="fitCenter" />
-            </LinearLayout>
-
-            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <!-- Middle Row: Tabular metric + 30dp flat dark circular Lock button -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:gravity="center_vertical"
+                android:layout_weight="1"
                 android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/widget_block_quota"
+                <!-- Left Column: Badge, % Pill, Title/Status, Toggle + Lock -->
+                <LinearLayout
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="0 / 12m"
-                    android:textColor="#F5F5F7"
-                    android:textSize="14sp" />
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.48"
+                    android:orientation="vertical">
 
+                    <LinearLayout
+                        android:id="@+id/widget_block_header_tap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/widget_block_cube"
+                                android:layout_width="32dp"
+                                android:layout_height="32dp"
+                                android:contentDescription="@string/widget_block_cube_desc"
+                                android:scaleType="fitCenter" />
+
+                            <FrameLayout
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <ImageView
+                                android:id="@+id/widget_block_percent_pill"
+                                android:layout_width="44dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="@string/widget_block_progress_desc"
+                                android:scaleType="fitCenter" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/widget_block_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="@string/widget_block_title"
+                            android:textColor="#F5F5F7"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/widget_block_subtitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="Active · 4 apps"
+                            android:textColor="#8A8A92"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/widget_block_toggle_pill"
+                            android:layout_width="48dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@string/widget_block_title"
+                            android:scaleType="fitCenter" />
+
+                        <FrameLayout
+                            android:id="@+id/widget_block_lock_btn"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_widget_circle_frosted"
+                            android:contentDescription="@string/widget_block_lock_desc">
+
+                            <ImageView
+                                android:id="@+id/widget_block_lock_btn_icon"
+                                android:layout_width="13dp"
+                                android:layout_height="13dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:scaleType="fitCenter" />
+                        </FrameLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Right Column: Glowing Circular Goal Progress Rings -->
                 <FrameLayout
-                    android:id="@+id/widget_block_lock_btn"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:background="@drawable/bg_widget_circle_frosted"
-                    android:contentDescription="@string/widget_block_lock_desc">
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.52"
+                    android:paddingStart="8dp">
 
                     <ImageView
-                        android:id="@+id/widget_block_lock_btn_icon"
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
+                        android:id="@+id/widget_block_rings_image"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_widget_unlock" />
+                        android:contentDescription="@string/widget_block_progress_desc"
+                        android:scaleType="fitCenter" />
                 </FrameLayout>
             </LinearLayout>
 
-            <!-- Bottom: Slim 4dp semantic progress bar -->
+            <!-- Bottom: Signature Glowing White-Core Dot Progress Bar -->
             <ImageView
                 android:id="@+id/widget_block_progress_bar"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
+                android:layout_height="12dp"
+                android:layout_marginTop="6dp"
                 android:contentDescription="@string/widget_block_progress_desc"
-                android:scaleType="fitXY" />
+                android:scaleType="fitCenter" />
         </LinearLayout>
 
         <!-- Empty / Removed State -->
@@ -137,7 +164,6 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="14dp"
             android:visibility="gone">
 
             <TextView
@@ -146,7 +172,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:text="@string/widget_item_removed_title"
-                android:textColor="#FFFFFF"
+                android:textColor="#F5F5F7"
                 android:textSize="14sp" />
 
             <TextView

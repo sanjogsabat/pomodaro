@@ -3,16 +3,22 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.res.Configuration
 import android.util.Log
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -29,7 +35,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -72,11 +80,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -94,11 +97,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,7 +138,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.AsyncImage
+import com.example.data.AppLimitEntity
 import com.example.data.GoalDateUtils
 import com.example.data.GoalEntity
 import com.example.data.GoalLogEntity
@@ -140,21 +149,35 @@ import com.example.model.Block
 import com.example.receiver.GoalReminderScheduler
 import com.example.repository.BlockRepository
 import com.example.repository.GoalRepository
+import com.example.repository.PomodoroRepository
 import com.example.tasks.GoogleTasksManager
 import com.example.util.hasOverlayPermission
 import com.example.util.hasUsageStatsPermission
 import com.example.util.openOverlayPermissionSettings
 import com.example.util.openUsageAccessSettings
+import com.example.ui.components.AnchoredMenuContainerRef
+import com.example.ui.components.AnchoredMenuRequest
+import com.example.ui.components.LiquidAnchoredMenuOverlay
+import com.example.ui.components.LiquidMotionSpecs
 import com.example.ui.components.LiquidSegmentedTabsSlider
+import com.example.ui.components.MatteGlassSurface
+import com.example.ui.components.MorphingFabUndoBar
+import com.example.ui.components.PendingUndoAction
+import com.example.ui.components.ProvideAnchoredMenuContainer
 import com.example.ui.components.SignatureGlowRange
+import com.example.ui.components.TabCurtainController
+import com.example.ui.components.anchoredMenuBackdropBlur
+import com.example.ui.components.curtainCascadeItem
 import com.example.ui.components.drawSignatureDockShadow
 import com.example.ui.components.drawSignatureOuterGlow
 import com.example.ui.components.liquidPressBloom
 import com.example.ui.components.liquidPressContentTint
+import com.example.ui.components.rememberLiquidJellyPhysics
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.CanvasPitchBlack
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.SemanticRed
+import com.example.viewmodel.LimitUiModel
 import com.example.viewmodel.PomodoroViewModel
 import com.example.widget.WidgetContract
 import com.example.widget.WidgetDeepLink
@@ -226,10 +249,29 @@ fun TasksWindow(
 
     // Tab state: "goals", "blocks", or "limits" (driven by ViewModel & persisted)
     val activeTab = if (selectedTab == "tasks") "goals" else selectedTab
-    val snackbarHostState = remember { SnackbarHostState() }
+    val currentTabIndex = executionTabIndex(activeTab)
+    val curtainController = remember { TabCurtainController(currentTabIndex) }
+    remember(currentTabIndex) {
+        curtainController.updateForTab(currentTabIndex)
+        true
+    }
+    var pendingUndo by remember { mutableStateOf<PendingUndoAction?>(null) }
+    var pendingUndoJob by remember { mutableStateOf<Job?>(null) }
+    val emitPendingUndoAfterMenuDismiss: (PendingUndoAction, Long) -> Unit = { action, startedAtMs ->
+        pendingUndoJob?.cancel()
+        pendingUndoJob = coroutineScope.launch {
+            val elapsed = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+            val remainingDelay = (160L - elapsed).coerceAtLeast(0L)
+            if (remainingDelay > 0L) {
+                delay(remainingDelay)
+            }
+            pendingUndo = action
+        }
+    }
 
     // Goals Data Layer (Room + Reminder Scheduler)
     val goalRepository = remember { GoalRepository.getInstance(context) }
+    val pomodoroRepository = remember { PomodoroRepository.getInstance(context) }
     val allGoals by goalRepository.allGoals.collectAsState(initial = emptyList())
     val goalLogsByGoalId by goalRepository.logsByGoalId.collectAsState(initial = emptyMap())
     val customGoalCategories by goalRepository.customCategories.collectAsState(initial = emptyList())
@@ -237,26 +279,42 @@ fun TasksWindow(
     var showGoalEditor by remember { mutableStateOf(false) }
     var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
 
+    // Shared anchored menu state hoisted early so delete handlers can suppress orphan orb bounce/linger
+    var activeMenu by remember { mutableStateOf<AnchoredMenuRequest?>(null) }
+    var isMenuOpen by remember { mutableStateOf(false) }
+    var isMenuDeleting by remember { mutableStateOf(false) }
+
     val handleDeleteGoal: (GoalEntity) -> Unit = { goal ->
+        val deletedAtMs = System.currentTimeMillis()
+        if (activeMenu != null) {
+            isMenuDeleting = true
+        }
+        val cachedLogsSnapshot = goalLogsByGoalId[goal.id].orEmpty().map { (epochDay, status) ->
+            GoalLogEntity(goalId = goal.id, epochDay = epochDay, status = status)
+        }
+        pendingUndoJob?.cancel()
         coroutineScope.launch {
             GoalReminderScheduler.cancelReminder(context, goal.id)
             val logsSnapshot = goalRepository.deleteGoalWithSnapshot(goal)
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = "Goal deleted",
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
+                .ifEmpty { cachedLogsSnapshot }
+            emitPendingUndoAfterMenuDismiss(
+                PendingUndoAction(
+                    message = "Goal deleted",
+                    shortContext = "Goal",
+                    onUndo = {
+                        coroutineScope.launch {
+                            val restoredId = goalRepository.restoreGoal(goal, logsSnapshot)
+                            if (goal.reminderEnabled) {
+                                GoalReminderScheduler.scheduleReminder(
+                                    context = context,
+                                    goal = goal.copy(id = restoredId)
+                                )
+                            }
+                        }
+                    }
+                ),
+                deletedAtMs
             )
-            if (result == SnackbarResult.ActionPerformed) {
-                TactileHaptics.lightTick(view)
-                val restoredId = goalRepository.restoreGoal(goal, logsSnapshot)
-                if (goal.reminderEnabled) {
-                    GoalReminderScheduler.scheduleReminder(
-                        context = context,
-                        goal = goal.copy(id = restoredId)
-                    )
-                }
-            }
         }
     }
 
@@ -274,22 +332,24 @@ fun TasksWindow(
         val originalIndex = allTasks.indexOfFirst { it.id == task.id }.coerceAtLeast(0)
         TactileHaptics.heavyClick(view)
         tasksManager.deleteTask(task.id)
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = "Task deleted",
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                TactileHaptics.lightTick(view)
+        pendingUndoJob?.cancel()
+        pendingUndo = PendingUndoAction(
+            message = "Task deleted",
+            shortContext = "Task",
+            onUndo = {
                 tasksManager.restoreTask(task, originalIndex)
             }
-        }
+        )
     }
 
     var showAppLimitSelector by remember { mutableStateOf(false) }
-    val onAddLimitClick = { showAppLimitSelector = true }
+    var showLimitCreation by remember { mutableStateOf(false) }
+    var editingLimit by remember { mutableStateOf<LimitUiModel?>(null) }
+    var interceptLockedLimit by remember { mutableStateOf<LimitUiModel?>(null) }
+    val onAddLimitClick = {
+        editingLimit = null
+        showLimitCreation = true
+    }
 
     var isCompletedExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -304,6 +364,121 @@ fun TasksWindow(
     val repoBlocks by blockRepository.blocks.collectAsState()
     val blocks = viewModel?.blocks ?: repoBlocks
     val heartState by blockRepository.heartState.collectAsState()
+    val limitsHeartState by (viewModel?.limitsHeartState ?: blockRepository.limitsHeartState).collectAsState()
+    val appLimitUsageMap by (viewModel?.appLimitUsageMap?.collectAsState() ?: remember { mutableStateOf(emptyMap()) })
+
+    val handleRestoreBlocks: (List<Block>) -> Unit = { deletedSnapshot ->
+        if (viewModel != null) {
+            viewModel.restoreBlocks(deletedSnapshot)
+        } else {
+            val existingIds = blockRepository.blocks.value.map { it.id }.toSet()
+            deletedSnapshot.forEach { block ->
+                if (block.id !in existingIds) {
+                    blockRepository.addBlock(block)
+                }
+            }
+        }
+    }
+
+    val handleDeleteBlock: (Block) -> Unit = { block ->
+        val deletedAtMs = System.currentTimeMillis()
+        if (activeMenu != null) {
+            isMenuDeleting = true
+        }
+        val blockSnapshot = block
+        if (viewModel != null) {
+            viewModel.removeBlock(blockSnapshot.id)
+        } else {
+            blockRepository.removeBlock(blockSnapshot.id)
+        }
+        emitPendingUndoAfterMenuDismiss(
+            PendingUndoAction(
+                message = "Block deleted",
+                shortContext = "Block",
+                onUndo = { handleRestoreBlocks(listOf(blockSnapshot)) }
+            ),
+            deletedAtMs
+        )
+    }
+
+    val handleDeleteBlocksBatch: (List<Block>) -> Unit = { selectedBlocks ->
+        val deletedSnapshot = selectedBlocks.toList()
+        deletedSnapshot.forEach { block ->
+            if (viewModel != null) {
+                viewModel.removeBlock(block.id)
+            } else {
+                blockRepository.removeBlock(block.id)
+            }
+        }
+        pendingUndoJob?.cancel()
+        pendingUndo = PendingUndoAction(
+            message = if (deletedSnapshot.size == 1) "Block deleted" else "${deletedSnapshot.size} blocks deleted",
+            shortContext = if (deletedSnapshot.size == 1) "Block" else "${deletedSnapshot.size} items",
+            onUndo = { handleRestoreBlocks(deletedSnapshot) }
+        )
+    }
+
+    val handleDeleteLimit: (AppLimitEntity) -> Unit = { entity ->
+        val deletedAtMs = System.currentTimeMillis()
+        if (activeMenu != null) {
+            isMenuDeleting = true
+        }
+        val limitSnapshot = entity
+        if (viewModel != null) {
+            viewModel.removeAppLimit(limitSnapshot)
+        } else {
+            coroutineScope.launch {
+                pomodoroRepository.deleteAppLimit(limitSnapshot)
+            }
+        }
+        emitPendingUndoAfterMenuDismiss(
+            PendingUndoAction(
+                message = "Limit deleted",
+                shortContext = "Limit",
+                onUndo = {
+                    if (viewModel != null) {
+                        viewModel.restoreAppLimit(limitSnapshot)
+                    } else {
+                        coroutineScope.launch {
+                            pomodoroRepository.saveAppLimit(limitSnapshot)
+                        }
+                    }
+                }
+            ),
+            deletedAtMs
+        )
+    }
+
+    val handleDeleteLimitGroup: (LimitUiModel) -> Unit = { group ->
+        val deletedAtMs = System.currentTimeMillis()
+        if (activeMenu != null) {
+            isMenuDeleting = true
+        }
+        val groupSnapshot = group
+        if (viewModel != null) {
+            viewModel.removeLimitGroup(groupSnapshot)
+        } else {
+            coroutineScope.launch {
+                groupSnapshot.entities.forEach { pomodoroRepository.deleteAppLimit(it) }
+            }
+        }
+        emitPendingUndoAfterMenuDismiss(
+            PendingUndoAction(
+                message = "Limit deleted",
+                shortContext = "Limit",
+                onUndo = {
+                    if (viewModel != null) {
+                        viewModel.restoreLimitGroup(groupSnapshot)
+                    } else {
+                        coroutineScope.launch {
+                            groupSnapshot.entities.forEach { pomodoroRepository.saveAppLimit(it) }
+                        }
+                    }
+                }
+            ),
+            deletedAtMs
+        )
+    }
 
     // Multi-select state for Blocks
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -352,12 +527,121 @@ fun TasksWindow(
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    // Shared anchored liquid-glass popup menu host (used by Goals, Blocks, and future popups)
+    val anchoredMenuContainerRef = remember { AnchoredMenuContainerRef() }
+    var lockMorphBlock by remember { mutableStateOf<Block?>(null) }
+    var lockMorphLimit by remember { mutableStateOf<LimitUiModel?>(null) }
+    var isMenuExpanded by remember { mutableStateOf(false) }
+    val menuOverlayProgress = remember { Animatable(0f) }
+    val menuXProgress = remember { Animatable(0f) }
+    val menuYProgress = remember { Animatable(0f) }
+    val menuContentProgress = remember { Animatable(0f) }
+    val menuExpandXProgress = remember { Animatable(0f) }
+    val menuExpandYProgress = remember { Animatable(0f) }
+
+    val openAnchoredMenu: (AnchoredMenuRequest) -> Unit = { request ->
+        lockMorphBlock = null
+        lockMorphLimit = null
+        isMenuExpanded = false
+        isMenuDeleting = false
+        activeMenu = request
+        isMenuOpen = true
+    }
+    val requestLockMorph: (Block) -> Unit = { block ->
+        if (block.isActive) {
+            lockMorphLimit = null
+            lockMorphBlock = block
+            isMenuExpanded = true
+        }
+    }
+    val requestLockMorphLimit: (LimitUiModel) -> Unit = { limit ->
+        if (limit.isActive) {
+            lockMorphBlock = null
+            lockMorphLimit = limit
+            isMenuExpanded = true
+        }
+    }
+    val dismissAnchoredMenu: () -> Unit = {
+        isMenuExpanded = false
+        isMenuOpen = false
+    }
+
+    LaunchedEffect(isMenuOpen, isMenuExpanded, activeMenu?.anchorId) {
+        if (activeMenu == null) return@LaunchedEffect
+        if (isMenuOpen && isMenuExpanded) {
+            val jo = launch { menuOverlayProgress.animateTo(1f, LiquidMotionSpecs.ContentReveal) }
+            val jx = launch { menuXProgress.animateTo(1f, LiquidMotionSpecs.CardOpenX) }
+            val jy = launch { menuYProgress.animateTo(1f, LiquidMotionSpecs.CardOpenY) }
+            val jc = launch { menuContentProgress.animateTo(1f, LiquidMotionSpecs.ContentReveal) }
+            val jex = launch { menuExpandXProgress.animateTo(1f, LiquidMotionSpecs.CardOpenX) }
+            val jey = launch { menuExpandYProgress.animateTo(1f, LiquidMotionSpecs.CardOpenY) }
+            jo.join(); jx.join(); jy.join(); jc.join(); jex.join(); jey.join()
+        } else if (isMenuOpen) {
+            val jo = launch { menuOverlayProgress.animateTo(1f, LiquidMotionSpecs.ContentReveal) }
+            val jx = launch { menuXProgress.animateTo(1f, LiquidMotionSpecs.CardOpenX) }
+            val jy = launch { menuYProgress.animateTo(1f, LiquidMotionSpecs.CardOpenY) }
+            val jc = launch { menuContentProgress.animateTo(1f, LiquidMotionSpecs.ContentReveal) }
+            val jex = launch { menuExpandXProgress.animateTo(0f, LiquidMotionSpecs.CardCloseX) }
+            val jey = launch { menuExpandYProgress.animateTo(0f, LiquidMotionSpecs.CardCloseY) }
+            jo.join(); jx.join(); jy.join(); jc.join(); jex.join(); jey.join()
+        } else {
+            val wasExpanded = menuExpandXProgress.value > 0.05f || menuExpandYProgress.value > 0.05f
+            if (wasExpanded) {
+                val jex = launch { menuExpandXProgress.animateTo(0f, LiquidMotionSpecs.CardCloseX) }
+                val jey = launch { menuExpandYProgress.animateTo(0f, LiquidMotionSpecs.CardCloseY) }
+                val jo = launch { menuOverlayProgress.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+                val jc = launch { menuContentProgress.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+                jex.join(); jey.join(); jo.join(); jc.join()
+                if (!isMenuOpen && menuOverlayProgress.value <= 0.01f) {
+                    menuXProgress.snapTo(0f)
+                    menuYProgress.snapTo(0f)
+                    activeMenu = null
+                    isMenuDeleting = false
+                    lockMorphBlock = null
+                    lockMorphLimit = null
+                }
+            } else {
+                val closeDur = if (isMenuDeleting) 120 else 200
+                val contentDur = if (isMenuDeleting) 100 else 170
+                val jo = launch { menuOverlayProgress.animateTo(0f, tween(closeDur, easing = FastOutSlowInEasing)) }
+                val jx = launch { menuXProgress.animateTo(0f, LiquidMotionSpecs.CardCloseX) }
+                val jy = launch { menuYProgress.animateTo(0f, LiquidMotionSpecs.CardCloseY) }
+                val jc = launch { menuContentProgress.animateTo(0f, tween(contentDur, easing = FastOutSlowInEasing)) }
+                jo.join(); jx.join(); jy.join(); jc.join()
+                if (!isMenuOpen && menuOverlayProgress.value <= 0.01f) {
+                    menuExpandXProgress.snapTo(0f)
+                    menuExpandYProgress.snapTo(0f)
+                    activeMenu = null
+                    isMenuDeleting = false
+                    lockMorphBlock = null
+                    lockMorphLimit = null
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeTab, isMultiSelectMode) {
+        if (isMenuOpen && isMultiSelectMode) {
+            isMenuExpanded = false
+            isMenuOpen = false
+        }
+    }
+
+    ProvideAnchoredMenuContainer(anchoredMenuContainerRef) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(AppTheme.background)
+            .onGloballyPositioned { coords ->
+                anchoredMenuContainerRef.coordinates = coords
+            }
             .testTag("tasks_window")
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .anchoredMenuBackdropBlur(menuOverlayProgress.asState(), maxBlurDp = 7f)
+        ) {
         if (isLandscape) {
             // ==========================================
             // LANDSCAPE EXECUTION WINDOW LAYOUT
@@ -392,7 +676,7 @@ fun TasksWindow(
                                 color = AppTheme.accentAmberDeep,
                                 fontFamily = AppTheme.fontFamily,
                                 fontSize = 26.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 letterSpacing = (-0.5).sp,
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
@@ -402,8 +686,9 @@ fun TasksWindow(
                             ExecutionSegmentedTabs(
                                 activeTab = activeTab,
                                 onSelectTab = { newTab ->
-                                    TactileHaptics.lightTick(view)
                                     if (activeTab != newTab) {
+                                        TactileHaptics.lightTick(view)
+                                        isMenuOpen = false
                                         onTabSelected(newTab)
                                         if (newTab != "blocks") {
                                             isMultiSelectMode = false
@@ -415,152 +700,76 @@ fun TasksWindow(
                                 compact = true
                             )
 
-                            // Circular Google Account profile picture (right)
-                            val landscapeAvatarInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .size(40.dp)
-                                    .liquidPressBloom(
-                                        interactionSource = landscapeAvatarInteraction,
-                                        shape = CircleShape,
-                                        expandAmount = 0.10f,
-                                        consumeDragInsideDetach = true
-                                    )
-                                    .clip(CircleShape)
-                                    .background(AppTheme.surfaceColor)
-                                    .border(1.dp, AppTheme.cardBorder, CircleShape)
-                                    .clickable(
-                                        interactionSource = landscapeAvatarInteraction,
-                                        indication = null
-                                    ) {
-                                        if (!isSignedIn) {
-                                            try {
-                                                val client = tasksManager.getGoogleSignInClient(context)
-                                                signInLauncher.launch(client.signInIntent)
-                                            } catch (e: Exception) {
-                                                Log.e("TasksWindow", "Error launching Google Sign-In", e)
-                                                Toast.makeText(context, "Unable to launch Google Sign-In", Toast.LENGTH_SHORT).show()
-                                            }
-                                        } else {
-                                            tasksManager.fetchTasks()
-                                            Toast.makeText(context, "Syncing tasks...", Toast.LENGTH_SHORT).show()
+                            GoogleAccountAvatarButton(
+                                isSignedIn = isSignedIn,
+                                isRefreshing = isRefreshing,
+                                userAvatarUrl = userAvatarUrl,
+                                onClick = {
+                                    if (!isSignedIn) {
+                                        try {
+                                            val client = tasksManager.getGoogleSignInClient(context)
+                                            signInLauncher.launch(client.signInIntent)
+                                        } catch (e: Exception) {
+                                            Log.e("TasksWindow", "Error launching Google Sign-In", e)
+                                            Toast.makeText(context, "Unable to launch Google Sign-In", Toast.LENGTH_SHORT).show()
                                         }
+                                    } else {
+                                        tasksManager.fetchTasks()
+                                        Toast.makeText(context, "Syncing tasks...", Toast.LENGTH_SHORT).show()
                                     }
-                                    .testTag("google_account_profile_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!userAvatarUrl.isNullOrEmpty()) {
-                                    AsyncImage(
-                                        model = userAvatarUrl,
-                                        contentDescription = "Account profile",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Person,
-                                        contentDescription = "Account profile",
-                                        tint = AppTheme.primaryText,
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .liquidPressContentTint(interactionSource = landscapeAvatarInteraction)
-                                    )
-                                }
-                            }
+                                },
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
                         }
 
-                        // Compact 5-heart strip directly under the top bar for blocks
+                        // Compact 5-heart strip directly under the top bar for blocks & limits
                         AnimatedVisibility(
-                            visible = activeTab == "blocks",
+                            visible = activeTab == "blocks" || activeTab == "limits",
                             enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
                                 expandVertically(tween(220, easing = FastOutSlowInEasing)),
                             exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
                                 shrinkVertically(tween(180, easing = FastOutSlowInEasing))
                         ) {
                             Column {
-                                BatteryHeartsRow(heartState = heartState, verticalPadding = 6.dp)
-                                Spacer(modifier = Modifier.height(8.dp))
+                                BatteryHeartsRow(
+                                    heartState = if (activeTab == "limits") limitsHeartState else heartState,
+                                    modifier = Modifier.curtainCascadeItem(
+                                        index = 0,
+                                        config = curtainController.heartsConfig
+                                    ),
+                                    verticalPadding = 10.dp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
                             }
                         }
                     }
 
                     // Centered multi-select delete button when in multi-select mode
                     if (isMultiSelectMode && activeTab == "blocks") {
-                        val landscapeDeleteInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .liquidPressBloom(
-                                    interactionSource = landscapeDeleteInteraction,
-                                    shape = CircleShape,
-                                    expandAmount = 0.08f,
-                                    consumeDragInsideDetach = true
-                                )
-                                .clip(CircleShape)
-                                .background(
-                                    if (AppTheme.isLight) {
-                                        Brush.linearGradient(listOf(Color(0xFFE5E5EA), Color(0xFFF2F2F7)))
-                                    } else {
-                                        Brush.linearGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = 0.20f),
-                                                Color.White.copy(alpha = 0.08f)
-                                            )
-                                        )
-                                    }
-                                )
-                                .border(
-                                    1.dp,
-                                    if (AppTheme.isLight) {
-                                        Brush.linearGradient(listOf(Color(0xFFD1D1D6), Color(0xFFE5E5EA)))
-                                    } else {
-                                        Brush.linearGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.38f),
-                                                Color.White.copy(alpha = 0.15f)
-                                            )
-                                        )
-                                    },
-                                    CircleShape
-                                )
-                                .clickable(
-                                    interactionSource = landscapeDeleteInteraction,
-                                    indication = null
-                                ) {
-                                    TactileHaptics.heavyClick(view)
-                                    val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
-                                    val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
-                                    if (locked.isNotEmpty()) {
-                                        interceptLockedBlock = locked.first()
-                                    } else {
-                                        selectedBlockIds.forEach { blockRepository.removeBlock(it) }
-                                        selectedBlockIds = emptySet()
-                                        isMultiSelectMode = false
-                                    }
+                        MultiSelectDeleteButton(
+                            onClick = {
+                                TactileHaptics.heavyClick(view)
+                                val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
+                                val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
+                                if (locked.isNotEmpty()) {
+                                    interceptLockedBlock = locked.first()
+                                } else {
+                                    handleDeleteBlocksBatch(selectedBlocks)
+                                    selectedBlockIds = emptySet()
+                                    isMultiSelectMode = false
                                 }
-                                .testTag("multi_select_delete_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Delete,
-                                contentDescription = "Delete Selected Blocks",
-                                tint = AppTheme.primaryText,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .liquidPressContentTint(interactionSource = landscapeDeleteInteraction)
-                            )
-                        }
+                            }
+                        )
                     }
                 }
 
-                // Landscape tab contents with Netflix-style page transition
+                // Landscape tab contents with directional Curtain Cascade transition
                 ExecutionTabPageContent(
                     activeTab = activeTab,
+                    direction = curtainController.activeDirection,
                     modifier = Modifier.fillMaxSize()
                 ) { pageTab ->
+                    val pageCurtainConfig = curtainController.configForTab(executionTabIndex(pageTab))
                     when (pageTab) {
                         "blocks" -> {
                             BlocksTabContent(
@@ -588,13 +797,7 @@ fun TasksWindow(
                                         blockRepository.updateBlock(updatedBlock)
                                     }
                                 },
-                                onDeleteBlock = { block ->
-                                    if (viewModel != null) {
-                                        viewModel.removeBlock(block.id)
-                                    } else {
-                                        blockRepository.removeBlock(block.id)
-                                    }
-                                },
+                                onDeleteBlock = handleDeleteBlock,
                                 onEditBlock = { block ->
                                     editingBlock = block
                                     showBlockCreation = true
@@ -613,7 +816,11 @@ fun TasksWindow(
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize(),
-                                isLandscape = true
+                                isLandscape = true,
+                                activeMenuAnchorId = activeMenu?.anchorId,
+                                onOpenMenu = openAnchoredMenu,
+                                onRequestLockMorph = requestLockMorph,
+                                curtainConfig = pageCurtainConfig
                             )
                         }
                         "limits" -> {
@@ -622,7 +829,20 @@ fun TasksWindow(
                                 modifier = Modifier.fillMaxSize(),
                                 isLandscape = true,
                                 pendingDeepLink = pendingDeepLink,
-                                onConsumeDeepLink = onConsumeDeepLink
+                                onConsumeDeepLink = onConsumeDeepLink,
+                                activeMenuAnchorId = activeMenu?.anchorId,
+                                onOpenMenu = openAnchoredMenu,
+                                onRequestLockMorph = requestLockMorphLimit,
+                                onEditLimit = { limit ->
+                                    editingLimit = limit
+                                    showLimitCreation = true
+                                },
+                                onDeleteLimitGroup = handleDeleteLimitGroup,
+                                onDeleteLimit = handleDeleteLimit,
+                                onLockedIntercept = { locked ->
+                                    interceptLockedLimit = locked
+                                },
+                                curtainConfig = pageCurtainConfig
                             )
                         }
                         else -> {
@@ -641,7 +861,10 @@ fun TasksWindow(
                                 },
                                 onDeleteGoal = handleDeleteGoal,
                                 modifier = Modifier.fillMaxSize(),
-                                isLandscape = true
+                                isLandscape = true,
+                                activeMenuAnchorId = activeMenu?.anchorId,
+                                onOpenMenu = openAnchoredMenu,
+                                curtainConfig = pageCurtainConfig
                             )
                         }
                     }
@@ -686,65 +909,30 @@ fun TasksWindow(
                             color = AppTheme.accentAmberDeep,
                             fontFamily = AppTheme.fontFamily,
                             fontSize = 26.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             letterSpacing = (-0.5).sp,
                             modifier = Modifier.testTag("tasks_window_label")
                         )
 
-                        // Circular Google Account profile picture
-                        val portraitAvatarInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .liquidPressBloom(
-                                    interactionSource = portraitAvatarInteraction,
-                                    shape = CircleShape,
-                                    expandAmount = 0.10f,
-                                    consumeDragInsideDetach = true
-                                )
-                                .clip(CircleShape)
-                                .background(AppTheme.surfaceColor)
-                                .border(1.dp, AppTheme.cardBorder, CircleShape)
-                                .clickable(
-                                    interactionSource = portraitAvatarInteraction,
-                                    indication = null
-                                ) {
-                                    if (!isSignedIn) {
-                                        try {
-                                            val client = tasksManager.getGoogleSignInClient(context)
-                                            signInLauncher.launch(client.signInIntent)
-                                        } catch (e: Exception) {
-                                            Log.e("TasksWindow", "Error launching Google Sign-In", e)
-                                            Toast.makeText(context, "Unable to launch Google Sign-In", Toast.LENGTH_SHORT).show()
-                                        }
-                                    } else {
-                                        tasksManager.fetchTasks()
-                                        Toast.makeText(context, "Syncing tasks...", Toast.LENGTH_SHORT).show()
+                        GoogleAccountAvatarButton(
+                            isSignedIn = isSignedIn,
+                            isRefreshing = isRefreshing,
+                            userAvatarUrl = userAvatarUrl,
+                            onClick = {
+                                if (!isSignedIn) {
+                                    try {
+                                        val client = tasksManager.getGoogleSignInClient(context)
+                                        signInLauncher.launch(client.signInIntent)
+                                    } catch (e: Exception) {
+                                        Log.e("TasksWindow", "Error launching Google Sign-In", e)
+                                        Toast.makeText(context, "Unable to launch Google Sign-In", Toast.LENGTH_SHORT).show()
                                     }
+                                } else {
+                                    tasksManager.fetchTasks()
+                                    Toast.makeText(context, "Syncing tasks...", Toast.LENGTH_SHORT).show()
                                 }
-                                .testTag("google_account_profile_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!userAvatarUrl.isNullOrEmpty()) {
-                                AsyncImage(
-                                    model = userAvatarUrl,
-                                    contentDescription = "Account profile",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = "Account profile",
-                                    tint = AppTheme.primaryText,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .liquidPressContentTint(interactionSource = portraitAvatarInteraction)
-                                )
                             }
-                        }
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -759,8 +947,9 @@ fun TasksWindow(
                         ExecutionSegmentedTabs(
                             activeTab = activeTab,
                             onSelectTab = { newTab ->
-                                TactileHaptics.lightTick(view)
                                 if (activeTab != newTab) {
+                                    TactileHaptics.lightTick(view)
+                                    isMenuOpen = false
                                     onTabSelected(newTab)
                                     if (newTab != "blocks") {
                                         isMultiSelectMode = false
@@ -772,98 +961,55 @@ fun TasksWindow(
                         )
                     }
 
-                    // 3. 5-HEART BATTERY ROW (compact strip directly beneath segmented pill on Blocks)
+                    // 3. 5-HEART BATTERY ROW (compact strip directly beneath segmented pill on Blocks & Limits)
                     AnimatedVisibility(
-                        visible = activeTab == "blocks",
+                        visible = activeTab == "blocks" || activeTab == "limits",
                         enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
                             expandVertically(tween(220, easing = FastOutSlowInEasing)),
                         exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
                             shrinkVertically(tween(180, easing = FastOutSlowInEasing))
                     ) {
-                        BatteryHeartsRow(heartState = heartState, verticalPadding = 8.dp)
+                        BatteryHeartsRow(
+                            heartState = if (activeTab == "limits") limitsHeartState else heartState,
+                            modifier = Modifier.curtainCascadeItem(
+                                index = 0,
+                                config = curtainController.heartsConfig
+                            ),
+                            verticalPadding = 10.dp
+                        )
                     }
                 }
 
                 // CENTERED 56.dp DUSTBIN BUTTON (Overlaid in center when in multi-select mode)
                 if (isMultiSelectMode && activeTab == "blocks") {
-                    val portraitDeleteInteraction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .liquidPressBloom(
-                                interactionSource = portraitDeleteInteraction,
-                                shape = CircleShape,
-                                expandAmount = 0.08f,
-                                consumeDragInsideDetach = true
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                if (AppTheme.isLight) {
-                                    Brush.linearGradient(listOf(Color(0xFFE5E5EA), Color(0xFFF2F2F7)))
-                                } else {
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.20f),
-                                            Color.White.copy(alpha = 0.08f)
-                                        )
-                                    )
-                                }
-                            )
-                            .border(
-                                1.dp,
-                                if (AppTheme.isLight) {
-                                    Brush.linearGradient(listOf(Color(0xFFD1D1D6), Color(0xFFE5E5EA)))
-                                } else {
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.38f),
-                                            Color.White.copy(alpha = 0.15f)
-                                        )
-                                    )
-                                },
-                                CircleShape
-                            )
-                            .clickable(
-                                interactionSource = portraitDeleteInteraction,
-                                indication = null
-                            ) {
-                                TactileHaptics.heavyClick(view)
-                                val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
-                                val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
-                                if (locked.isNotEmpty()) {
-                                    interceptLockedBlock = locked.first()
-                                } else {
-                                    selectedBlockIds.forEach { blockRepository.removeBlock(it) }
-                                    selectedBlockIds = emptySet()
-                                    isMultiSelectMode = false
-                                }
+                    MultiSelectDeleteButton(
+                        onClick = {
+                            TactileHaptics.heavyClick(view)
+                            val selectedBlocks = blocks.filter { it.id in selectedBlockIds }
+                            val locked = selectedBlocks.filter { it.lockExpirationTimestamp != null && System.currentTimeMillis() < it.lockExpirationTimestamp }
+                            if (locked.isNotEmpty()) {
+                                interceptLockedBlock = locked.first()
+                            } else {
+                                handleDeleteBlocksBatch(selectedBlocks)
+                                selectedBlockIds = emptySet()
+                                isMultiSelectMode = false
                             }
-                            .testTag("multi_select_delete_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = "Delete Selected Blocks",
-                            tint = AppTheme.primaryText,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .liquidPressContentTint(interactionSource = portraitDeleteInteraction)
-                        )
-                    }
+                        }
+                    )
                 }
             }
 
-            if (activeTab != "limits") {
-                Spacer(modifier = Modifier.height(if (activeTab == "goals") 8.dp else 10.dp))
-            }
+            Spacer(modifier = Modifier.height(if (activeTab == "goals") 8.dp else 10.dp))
 
             // ==========================================
-            // 3. PAGE CONTENT: "GOALS", "BLOCKS", OR "LIMITS" (Netflix-style transition)
+            // 3. PAGE CONTENT: "GOALS", "BLOCKS", OR "LIMITS" (Curtain Cascade transition)
             // ==========================================
             ExecutionTabPageContent(
                 activeTab = activeTab,
+                direction = curtainController.activeDirection,
                 modifier = Modifier.fillMaxSize()
             ) { pageTab ->
+                val pageCurtainConfig = curtainController.configForTab(executionTabIndex(pageTab))
                 if (pageTab == "blocks") {
                     BlocksTabContent(
                         blocks = blocks,
@@ -890,13 +1036,7 @@ fun TasksWindow(
                                 blockRepository.updateBlock(updatedBlock)
                             }
                         },
-                        onDeleteBlock = { block ->
-                            if (viewModel != null) {
-                                viewModel.removeBlock(block.id)
-                            } else {
-                                blockRepository.removeBlock(block.id)
-                            }
-                        },
+                        onDeleteBlock = handleDeleteBlock,
                         onEditBlock = { block ->
                             editingBlock = block
                             showBlockCreation = true
@@ -914,14 +1054,31 @@ fun TasksWindow(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        activeMenuAnchorId = activeMenu?.anchorId,
+                        onOpenMenu = openAnchoredMenu,
+                        onRequestLockMorph = requestLockMorph,
+                        curtainConfig = pageCurtainConfig
                     )
                 } else if (pageTab == "limits") {
                     LimitsTabContent(
                         viewModel = viewModel,
                         modifier = Modifier.fillMaxSize(),
                         pendingDeepLink = pendingDeepLink,
-                        onConsumeDeepLink = onConsumeDeepLink
+                        onConsumeDeepLink = onConsumeDeepLink,
+                        activeMenuAnchorId = activeMenu?.anchorId,
+                        onOpenMenu = openAnchoredMenu,
+                        onRequestLockMorph = requestLockMorphLimit,
+                        onEditLimit = { limit ->
+                            editingLimit = limit
+                            showLimitCreation = true
+                        },
+                        onDeleteLimitGroup = handleDeleteLimitGroup,
+                        onDeleteLimit = handleDeleteLimit,
+                        onLockedIntercept = { locked ->
+                            interceptLockedLimit = locked
+                        },
+                        curtainConfig = pageCurtainConfig
                     )
                 } else {
                     GoalsTabContent(
@@ -938,7 +1095,10 @@ fun TasksWindow(
                             showGoalEditor = true
                         },
                         onDeleteGoal = handleDeleteGoal,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        activeMenuAnchorId = activeMenu?.anchorId,
+                        onOpenMenu = openAnchoredMenu,
+                        curtainConfig = pageCurtainConfig
                     )
                 }
             }
@@ -946,80 +1106,85 @@ fun TasksWindow(
         }
 
         // ==========================================
-        // 4. MATTE-GLASS FAB (FLOATING ACTION BUTTON)
+        // 4. UNIFIED MORPHING + FAB -> CENTERED UNDO PILL
         // ==========================================
-        val fabInteractionSource = remember { MutableInteractionSource() }
-        val isFabPressed by fabInteractionSource.collectIsPressedAsState()
-        val fabScale by animateFloatAsState(
-            targetValue = if (isFabPressed) 1.08f else 1.0f,
-            animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-            label = "fab_bounce_scale"
+        MorphingFabUndoBar(
+            activeTab = activeTab,
+            pendingUndo = pendingUndo,
+            onAddClick = {
+                if (activeTab == "goals") {
+                    editingGoal = null
+                    showGoalEditor = true
+                } else if (activeTab == "blocks") {
+                    editingBlock = null
+                    showBlockCreation = true
+                } else {
+                    onAddLimitClick()
+                }
+            },
+            onClearUndo = { pendingUndo = null },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            endMargin = 20.dp,
+            bottomPadding = if (isLandscape) 16.dp else 18.dp
         )
+        } // end anchoredMenuBackdropBlur Box
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    end = if (isLandscape) 20.dp else 24.dp,
-                    bottom = if (isLandscape) 16.dp else 18.dp
-                )
-                .size(56.dp)
-                .liquidPressBloom(
-                    interactionSource = fabInteractionSource,
-                    shape = CircleShape,
-                    expandAmount = 0.08f,
-                    consumeDragInsideDetach = true
-                )
-                .clip(CircleShape)
-                .background(AppTheme.primaryActionBg)
-                .clickable(
-                    interactionSource = fabInteractionSource,
-                    indication = null
-                ) {
-                    TactileHaptics.click(view)
-                    if (activeTab == "goals") {
-                        editingGoal = null
-                        showGoalEditor = true
-                    } else if (activeTab == "blocks") {
-                        editingBlock = null
-                        showBlockCreation = true
-                    } else {
-                        onAddLimitClick()
+        // ==========================================
+        // 4b. UNBLURRED ANCHORED LIQUID-GLASS POPUP OVERLAY
+        // ==========================================
+        activeMenu?.let { request ->
+            val currentLockBlock = lockMorphBlock
+            val currentLockLimit = lockMorphLimit
+            val expandedContentLambda: (@Composable (onClose: () -> Unit) -> Unit)? = when {
+                currentLockBlock != null -> {
+                    { onClose ->
+                        LockConfigContent(
+                            blockName = currentLockBlock.name,
+                            onDismiss = onClose,
+                            onConfirmLock = { futureTimestamp ->
+                                if (currentLockBlock.isActive) {
+                                    val updated = currentLockBlock.copy(lockExpirationTimestamp = futureTimestamp)
+                                    if (viewModel != null) {
+                                        viewModel.saveBlock(updated)
+                                    } else {
+                                        blockRepository.updateBlock(updated)
+                                    }
+                                }
+                                onClose()
+                            }
+                        )
                     }
                 }
-                .testTag("tasks_add_fab"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = when (activeTab) {
-                    "goals" -> "Add Goal"
-                    "blocks" -> "Add Block"
-                    else -> "Add Limit"
-                },
-                tint = AppTheme.primaryActionContent,
-                modifier = Modifier
-                    .size(24.dp)
-                    .liquidPressContentTint(
-                        interactionSource = fabInteractionSource,
-                        activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
-                    )
-            )
-        }
-
-        // Snackbar for task deletion Undo
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 20.dp, end = 90.dp, bottom = 18.dp)
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                shape = CircleShape,
-                containerColor = AppTheme.surfaceColor,
-                contentColor = AppTheme.primaryText,
-                actionColor = AppTheme.primaryText
+                currentLockLimit != null -> {
+                    { onClose ->
+                        LimitStrictLockContent(
+                            limitName = currentLockLimit.name,
+                            onDismiss = onClose,
+                            onConfirmLock = { futureTimestamp ->
+                                if (currentLockLimit.isActive) {
+                                    viewModel?.lockLimitGroup(currentLockLimit, futureTimestamp)
+                                }
+                                onClose()
+                            }
+                        )
+                    }
+                }
+                else -> null
+            }
+            LiquidAnchoredMenuOverlay(
+                request = request,
+                isOpen = isMenuOpen,
+                overlayProgress = menuOverlayProgress.asState(),
+                xProgress = menuXProgress.asState(),
+                yProgress = menuYProgress.asState(),
+                contentProgress = menuContentProgress.asState(),
+                onDismiss = dismissAnchoredMenu,
+                isExpanded = isMenuExpanded && expandedContentLambda != null,
+                expandXProgress = menuExpandXProgress.asState(),
+                expandYProgress = menuExpandYProgress.asState(),
+                onDismissExpanded = dismissAnchoredMenu,
+                expandedContent = expandedContentLambda,
+                isDeletingDismiss = isMenuDeleting
             )
         }
 
@@ -1062,59 +1227,173 @@ fun TasksWindow(
         // 6. FULL-SCREEN BLOCK CREATION OVERLAY
         // ==========================================
         if (showBlockCreation) {
-            Dialog(
-                onDismissRequest = {
+            val blockSlideState = remember { MutableTransitionState(false) }
+            var isClosingBlockEditor by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { blockSlideState.targetState = true }
+            LaunchedEffect(blockSlideState.currentState, blockSlideState.isIdle, isClosingBlockEditor) {
+                if (isClosingBlockEditor && blockSlideState.isIdle && !blockSlideState.currentState) {
                     showBlockCreation = false
                     editingBlock = null
-                },
+                }
+            }
+            val requestCloseBlockEditor: () -> Unit = {
+                if (!isClosingBlockEditor) {
+                    isClosingBlockEditor = true
+                    blockSlideState.targetState = false
+                }
+            }
+
+            Dialog(
+                onDismissRequest = requestCloseBlockEditor,
                 properties = DialogProperties(
                     usePlatformDefaultWidth = false,
                     decorFitsSystemWindows = false
                 )
             ) {
-                BlockCreationScreen(
-                    blockToEdit = editingBlock,
-                    onDismiss = {
-                        showBlockCreation = false
-                        editingBlock = null
-                    },
-                    onSaveBlock = { newBlock ->
-                        if (newBlock.isActive) {
-                            if (!hasOverlayPermission(context)) {
-                                openOverlayPermissionSettings(context)
-                            } else if (!hasUsageStatsPermission(context)) {
-                                openUsageAccessSettings(context)
-                            }
-                        }
-                        if (viewModel != null) {
-                            viewModel.saveBlock(newBlock)
-                        } else {
-                            val index = blocks.indexOfFirst { it.id == newBlock.id }
-                            if (index != -1) {
-                                blockRepository.updateBlock(newBlock)
-                            } else {
-                                blockRepository.addBlock(newBlock)
-                            }
-                        }
-                        showBlockCreation = false
-                        editingBlock = null
-                    },
-                    onDeleteBlock = { blockToDelete ->
-                        if (viewModel != null) {
-                            viewModel.removeBlock(blockToDelete.id)
-                        } else {
-                            blockRepository.removeBlock(blockToDelete.id)
-                        }
-                        showBlockCreation = false
-                        editingBlock = null
+                val dialogView = LocalView.current
+                LaunchedEffect(dialogView) {
+                    (dialogView.parent as? DialogWindowProvider)?.window?.let { window ->
+                        WindowCompat.setDecorFitsSystemWindows(window, false)
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+                        window.setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT
+                        )
+                        @Suppress("DEPRECATION")
+                        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                        ViewCompat.requestApplyInsets(dialogView)
                     }
-                )
+                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visibleState = blockSlideState,
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                            initialOffsetY = { fullHeight -> fullHeight }
+                        ),
+                        exit = slideOutVertically(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing),
+                            targetOffsetY = { it }
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        BlockCreationScreen(
+                            blockToEdit = editingBlock,
+                            onDismiss = requestCloseBlockEditor,
+                            onSaveBlock = { newBlock ->
+                                if (newBlock.isActive) {
+                                    if (!hasOverlayPermission(context)) {
+                                        openOverlayPermissionSettings(context)
+                                    } else if (!hasUsageStatsPermission(context)) {
+                                        openUsageAccessSettings(context)
+                                    }
+                                }
+                                if (viewModel != null) {
+                                    viewModel.saveBlock(newBlock)
+                                } else {
+                                    val index = blocks.indexOfFirst { it.id == newBlock.id }
+                                    if (index != -1) {
+                                        blockRepository.updateBlock(newBlock)
+                                    } else {
+                                        blockRepository.addBlock(newBlock)
+                                    }
+                                }
+                                requestCloseBlockEditor()
+                            },
+                            onDeleteBlock = { blockToDelete ->
+                                handleDeleteBlock(blockToDelete)
+                                requestCloseBlockEditor()
+                            }
+                        )
+                    }
+                }
             }
         }
 
         // ==========================================
-        // 6b. FULL-SCREEN APP LIMIT SELECTOR OVERLAY
+        // 6b. FULL-SCREEN 2-STEP LIMIT CREATION / EDIT OVERLAY
         // ==========================================
+        if (showLimitCreation) {
+            val limitSlideState = remember { MutableTransitionState(false) }
+            var isClosingLimitEditor by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { limitSlideState.targetState = true }
+            LaunchedEffect(limitSlideState.currentState, limitSlideState.isIdle, isClosingLimitEditor) {
+                if (isClosingLimitEditor && limitSlideState.isIdle && !limitSlideState.currentState) {
+                    showLimitCreation = false
+                    editingLimit = null
+                }
+            }
+            val requestCloseLimitEditor: () -> Unit = {
+                if (!isClosingLimitEditor) {
+                    isClosingLimitEditor = true
+                    limitSlideState.targetState = false
+                }
+            }
+
+            Dialog(
+                onDismissRequest = requestCloseLimitEditor,
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                val dialogView = LocalView.current
+                LaunchedEffect(dialogView) {
+                    (dialogView.parent as? DialogWindowProvider)?.window?.let { window ->
+                        WindowCompat.setDecorFitsSystemWindows(window, false)
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+                        window.setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT
+                        )
+                        @Suppress("DEPRECATION")
+                        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                        ViewCompat.requestApplyInsets(dialogView)
+                    }
+                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visibleState = limitSlideState,
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                            initialOffsetY = { fullHeight -> fullHeight }
+                        ),
+                        exit = slideOutVertically(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing),
+                            targetOffsetY = { it }
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        LimitCreationScreen(
+                            limitToEdit = editingLimit,
+                            onDismiss = requestCloseLimitEditor,
+                            onSaveLimit = { existingGroup, name, iconKey, isEmoji, colorHex, apps, limitDurationMillis ->
+                                if (!hasOverlayPermission(context)) {
+                                    openOverlayPermissionSettings(context)
+                                } else if (!hasUsageStatsPermission(context)) {
+                                    openUsageAccessSettings(context)
+                                }
+                                viewModel?.saveLimitGroup(
+                                    existingGroup = existingGroup,
+                                    name = name,
+                                    iconKey = iconKey,
+                                    isEmoji = isEmoji,
+                                    colorHex = colorHex,
+                                    apps = apps,
+                                    limitDurationMillis = limitDurationMillis
+                                )
+                                requestCloseLimitEditor()
+                            },
+                            onDeleteLimit = { limitToDelete ->
+                                handleDeleteLimitGroup(limitToDelete)
+                                requestCloseLimitEditor()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         if (showAppLimitSelector) {
             Dialog(
                 onDismissRequest = { showAppLimitSelector = false },
@@ -1134,45 +1413,82 @@ fun TasksWindow(
         // 6c. FULL-SCREEN 3-STAGE GOAL WIZARD OVERLAY
         // ==========================================
         if (showGoalEditor) {
-            Dialog(
-                onDismissRequest = {
+            val goalSlideState = remember { MutableTransitionState(false) }
+            var isClosingGoalEditor by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { goalSlideState.targetState = true }
+            LaunchedEffect(goalSlideState.currentState, goalSlideState.isIdle, isClosingGoalEditor) {
+                if (isClosingGoalEditor && goalSlideState.isIdle && !goalSlideState.currentState) {
                     showGoalEditor = false
                     editingGoal = null
-                },
+                }
+            }
+            val requestCloseGoalEditor: () -> Unit = {
+                if (!isClosingGoalEditor) {
+                    isClosingGoalEditor = true
+                    goalSlideState.targetState = false
+                }
+            }
+
+            Dialog(
+                onDismissRequest = requestCloseGoalEditor,
                 properties = DialogProperties(
                     usePlatformDefaultWidth = false,
                     decorFitsSystemWindows = false
                 )
             ) {
-                GoalEditorScreen(
-                    goalToEdit = editingGoal,
-                    customCategories = customGoalCategories,
-                    onAddCustomCategory = { newCat ->
-                        goalRepository.addCustomCategory(newCat)
-                    },
-                    onDismiss = {
-                        showGoalEditor = false
-                        editingGoal = null
-                    },
-                    onSaveGoal = { savedGoal ->
-                        coroutineScope.launch {
-                            val finalGoal = if (savedGoal.id == 0L) {
-                                val newId = goalRepository.insertGoal(savedGoal)
-                                savedGoal.copy(id = newId)
-                            } else {
-                                goalRepository.updateGoal(savedGoal)
-                                savedGoal
-                            }
-                            if (finalGoal.reminderEnabled) {
-                                GoalReminderScheduler.scheduleReminder(context, finalGoal)
-                            } else {
-                                GoalReminderScheduler.cancelReminder(context, finalGoal.id)
-                            }
-                        }
-                        showGoalEditor = false
-                        editingGoal = null
+                val dialogView = LocalView.current
+                SideEffect {
+                    (dialogView.parent as? DialogWindowProvider)?.window?.let { window ->
+                        WindowCompat.setDecorFitsSystemWindows(window, false)
+                        window.setLayout(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT
+                        )
+                        @Suppress("DEPRECATION")
+                        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                        ViewCompat.requestApplyInsets(dialogView)
                     }
-                )
+                }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visibleState = goalSlideState,
+                        enter = slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                            initialOffsetY = { fullHeight -> fullHeight }
+                        ),
+                        exit = slideOutVertically(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing),
+                            targetOffsetY = { it }
+                        ),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        GoalEditorScreen(
+                            goalToEdit = editingGoal,
+                            customCategories = customGoalCategories,
+                            onAddCustomCategory = { newCat ->
+                                goalRepository.addCustomCategory(newCat)
+                            },
+                            onDismiss = requestCloseGoalEditor,
+                            onSaveGoal = { savedGoal ->
+                                coroutineScope.launch {
+                                    val finalGoal = if (savedGoal.id == 0L) {
+                                        val newId = goalRepository.insertGoal(savedGoal)
+                                        savedGoal.copy(id = newId)
+                                    } else {
+                                        goalRepository.updateGoal(savedGoal)
+                                        savedGoal
+                                    }
+                                    if (finalGoal.reminderEnabled) {
+                                        GoalReminderScheduler.scheduleReminder(context, finalGoal)
+                                    } else {
+                                        GoalReminderScheduler.cancelReminder(context, finalGoal.id)
+                                    }
+                                }
+                                requestCloseGoalEditor()
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -1201,7 +1517,37 @@ fun TasksWindow(
                 }
             )
         }
+
+        // ==========================================
+        // 7b. LOCKED LIMIT INTERCEPT DIALOG
+        // ==========================================
+        interceptLockedLimit?.let { lockedLimit ->
+            val usedMillis = lockedLimit.usedMillisFrom(appLimitUsageMap)
+            LockedLimitGroupDialog(
+                limit = lockedLimit,
+                usedMillis = usedMillis,
+                heartsRemaining = limitsHeartState.heartsRemaining,
+                onDismiss = { interceptLockedLimit = null },
+                onEmergencyUnlock = {
+                    if (viewModel != null) {
+                        viewModel.emergencyUnlockLimitGroup(lockedLimit)
+                    } else {
+                        blockRepository.consumeLimitsHeart()
+                    }
+                    interceptLockedLimit = null
+                },
+                onTemporaryUnlock = {
+                    if (viewModel != null) {
+                        viewModel.activateTemporaryBypassForGroup(lockedLimit)
+                    } else {
+                        lockedLimit.apps.forEach { blockRepository.activateTemporaryBypass(it) }
+                    }
+                    interceptLockedLimit = null
+                }
+            )
+        }
     }
+    } // end ProvideAnchoredMenuContainer
 }
 
 private fun executionTabIndex(tab: String): Int = when (tab) {
@@ -1212,54 +1558,34 @@ private fun executionTabIndex(tab: String): Int = when (tab) {
 }
 
 /**
- * Netflix-style tab page transition for Window 2 (Execution page):
- * Clear, silky two-beat cinema crossfade with `using null` SizeTransform so heavy
- * LazyVerticalGrid tabs never trigger costly per-frame layout/clip passes.
+ * Directional Curtain Cascade transition for Window 2 (Execution page):
+ * Outgoing tab slides cleanly away in the opposite direction while fading out over 150ms.
+ * Incoming tab uses `EnterTransition.None` because each item performs its own staggered
+ * GPU-layer `translationX` / `alpha` / `scaleX` sweep via [curtainCascadeItem].
  */
 @Composable
 private fun ExecutionTabPageContent(
     activeTab: String,
+    direction: Int,
     modifier: Modifier = Modifier,
     content: @Composable (String) -> Unit
 ) {
-    val exitEase = remember { CubicBezierEasing(0.4f, 0.0f, 1.0f, 1.0f) }
-    val enterEase = remember { CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f) }
-
     AnimatedContent(
         targetState = activeTab,
         modifier = modifier,
         contentAlignment = Alignment.TopCenter,
         transitionSpec = {
-            val forward = executionTabIndex(targetState) >= executionTabIndex(initialState)
-            val enterShift = { fullWidth: Int ->
-                val offset = (fullWidth * 0.09f).toInt()
-                if (forward) offset else -offset
-            }
-            val exitShift = { fullWidth: Int ->
-                val offset = (fullWidth * 0.07f).toInt()
-                if (forward) -offset else offset
-            }
-
-            ((fadeIn(animationSpec = tween(durationMillis = 270, delayMillis = 45, easing = enterEase)) +
-                scaleIn(
-                    initialScale = 0.93f,
-                    animationSpec = tween(durationMillis = 310, delayMillis = 35, easing = enterEase)
-                ) +
-                slideInHorizontally(
-                    initialOffsetX = enterShift,
-                    animationSpec = tween(durationMillis = 310, delayMillis = 35, easing = enterEase)
-                )) togetherWith
-                (fadeOut(animationSpec = tween(durationMillis = 170, easing = exitEase)) +
-                    scaleOut(
-                        targetScale = 0.93f,
-                        animationSpec = tween(durationMillis = 195, easing = exitEase)
-                    ) +
-                    slideOutHorizontally(
-                        targetOffsetX = exitShift,
-                        animationSpec = tween(durationMillis = 195, easing = exitEase)
-                    ))) using null
+            val forward = executionTabIndex(targetState) > executionTabIndex(initialState)
+            val exitSign = if (forward) -1 else if (executionTabIndex(targetState) < executionTabIndex(initialState)) 1 else -direction
+            val exitTransition = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> exitSign * (fullWidth * 0.12f).toInt() },
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+            ) + fadeOut(
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+            )
+            (EnterTransition.None togetherWith exitTransition) using null
         },
-        label = "execution_netflix_page_transition"
+        label = "execution_curtain_cascade_transition"
     ) { pageTab ->
         Box(
             modifier = Modifier
@@ -1294,8 +1620,164 @@ private fun ExecutionSegmentedTabs(
         onSelectTab = onSelectTab,
         modifier = modifier,
         compact = compact,
+        accentedActivePill = true,
         tabTagProvider = { key -> "tab_$key" }
     )
+}
+
+@Composable
+private fun GoogleAccountAvatarButton(
+    isSignedIn: Boolean,
+    isRefreshing: Boolean,
+    userAvatarUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val avatarInteraction = remember { MutableInteractionSource() }
+    val avatarPhysics = rememberLiquidJellyPhysics()
+    val pulseAlpha by if (isRefreshing) {
+        val transition = rememberInfiniteTransition(label = "avatar_sync_pulse")
+        transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "avatar_dot_alpha"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
+
+    val borderColor = if (isSignedIn) {
+        AppTheme.accentAmber.copy(alpha = 0.42f)
+    } else {
+        AppTheme.cardBorder
+    }
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .zIndex(if (avatarPhysics.isElevated) 2f else 0f)
+            .clickable(
+                interactionSource = avatarInteraction,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag("google_account_profile_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .liquidPressBloom(
+                    interactionSource = avatarInteraction,
+                    shape = CircleShape,
+                    expandAmount = 0.10f,
+                    consumeDragInsideDetach = true,
+                    externalPhysics = avatarPhysics
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AppTheme.surfaceColor, CircleShape)
+                    .border(1.dp, borderColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!userAvatarUrl.isNullOrEmpty()) {
+                    AsyncImage(
+                        model = userAvatarUrl,
+                        contentDescription = "Account profile",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Account profile",
+                        tint = AppTheme.primaryText,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .liquidPressContentTint(
+                                interactionSource = avatarInteraction,
+                                physics = avatarPhysics
+                            )
+                    )
+                }
+            }
+
+            if (isSignedIn) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 1.dp, y = 1.dp)
+                        .size(9.dp)
+                        .background(AppTheme.background, CircleShape)
+                        .padding(1.dp)
+                        .graphicsLayer { alpha = pulseAlpha }
+                        .background(AppTheme.accentAmber, CircleShape)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiSelectDeleteButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val deleteInteraction = remember { MutableInteractionSource() }
+    val deletePhysics = rememberLiquidJellyPhysics()
+
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .zIndex(if (deletePhysics.isElevated) 3f else 1f)
+            .liquidPressBloom(
+                interactionSource = deleteInteraction,
+                shape = CircleShape,
+                expandAmount = 0.08f,
+                primaryGlowColor = SemanticRed,
+                secondaryGlowColor = AppTheme.accentCoral,
+                restingShadowIntensity = 0.28f,
+                consumeDragInsideDetach = true,
+                externalPhysics = deletePhysics
+            )
+            .background(
+                color = if (AppTheme.isLight) Color(0xFFFFFFFF) else Color(0xFF18181B),
+                shape = CircleShape
+            )
+            .border(
+                width = 1.dp,
+                color = SemanticRed.copy(alpha = 0.45f),
+                shape = CircleShape
+            )
+            .clickable(
+                interactionSource = deleteInteraction,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag("multi_select_delete_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Delete,
+            contentDescription = "Delete Selected Blocks",
+            tint = SemanticRed,
+            modifier = Modifier
+                .size(26.dp)
+                .liquidPressContentTint(
+                    interactionSource = deleteInteraction,
+                    activeColor = SemanticRed,
+                    physics = deletePhysics
+                )
+        )
+    }
 }
 
 /**
@@ -1564,6 +2046,7 @@ private fun TaskInputModal(
 
                         if (isEditing) {
                             val deleteTaskInteraction = remember { MutableInteractionSource() }
+                            val deleteTaskPhysics = rememberLiquidJellyPhysics()
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -1571,9 +2054,10 @@ private fun TaskInputModal(
                                         interactionSource = deleteTaskInteraction,
                                         shape = CircleShape,
                                         expandAmount = 0.08f,
-                                        consumeDragInsideDetach = true
+                                        primaryGlowColor = SemanticRed,
+                                        consumeDragInsideDetach = true,
+                                        externalPhysics = deleteTaskPhysics
                                     )
-                                    .clip(CircleShape)
                                     .clickable(
                                         interactionSource = deleteTaskInteraction,
                                         indication = null
@@ -1589,7 +2073,11 @@ private fun TaskInputModal(
                                     tint = SemanticRed,
                                     modifier = Modifier
                                         .size(20.dp)
-                                        .liquidPressContentTint(interactionSource = deleteTaskInteraction)
+                                        .liquidPressContentTint(
+                                            interactionSource = deleteTaskInteraction,
+                                            activeColor = SemanticRed,
+                                            physics = deleteTaskPhysics
+                                        )
                                 )
                             }
                         }
@@ -1633,6 +2121,7 @@ private fun TaskInputModal(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val cancelInteraction = remember { MutableInteractionSource() }
+                        val cancelPhysics = rememberLiquidJellyPhysics()
                         Text(
                             text = "Cancel",
                             color = AppTheme.secondaryText,
@@ -1644,9 +2133,9 @@ private fun TaskInputModal(
                                     interactionSource = cancelInteraction,
                                     shape = CircleShape,
                                     expandAmount = 0.06f,
-                                    consumeDragInsideDetach = true
+                                    consumeDragInsideDetach = true,
+                                    externalPhysics = cancelPhysics
                                 )
-                                .clip(CircleShape)
                                 .clickable(
                                     interactionSource = cancelInteraction,
                                     indication = null
@@ -1655,23 +2144,27 @@ private fun TaskInputModal(
                                     onDismiss()
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .liquidPressContentTint(interactionSource = cancelInteraction)
+                                .liquidPressContentTint(
+                                    interactionSource = cancelInteraction,
+                                    physics = cancelPhysics
+                                )
                                 .testTag("modal_cancel_button")
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))
 
                         val saveInteraction = remember { MutableInteractionSource() }
+                        val savePhysics = rememberLiquidJellyPhysics()
                         Box(
                             modifier = Modifier
                                 .liquidPressBloom(
                                     interactionSource = saveInteraction,
                                     shape = CircleShape,
                                     expandAmount = 0.06f,
-                                    consumeDragInsideDetach = true
+                                    consumeDragInsideDetach = true,
+                                    externalPhysics = savePhysics
                                 )
-                                .clip(CircleShape)
-                                .background(AppTheme.primaryActionBg)
+                                .background(AppTheme.primaryActionBg, CircleShape)
                                 .clickable(
                                     interactionSource = saveInteraction,
                                     indication = null
@@ -1688,7 +2181,8 @@ private fun TaskInputModal(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.liquidPressContentTint(
                                     interactionSource = saveInteraction,
-                                    activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral
+                                    activeColor = if (AppTheme.isLight) AppTheme.accentAmber else AppTheme.accentCoral,
+                                    physics = savePhysics
                                 )
                             )
                         }

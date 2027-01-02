@@ -30,8 +30,14 @@ import com.example.model.Goal
 import com.example.model.HeartState
 import com.example.model.TimerSettings
 import com.example.model.TimerState
+import com.example.insights.PersonalInsightsRecorder
+import com.example.insights.PersonalInsightsRepository
+import com.example.insights.PersonalInsightsSnapshot
 import com.example.repository.BlockRepository
+import com.example.repository.InsightsRepository
 import com.example.repository.PomodoroRepository
+import com.example.repository.TodayInsightsSnapshot
+import com.example.repository.WeekInsightsSnapshot
 import com.example.service.EnforcerForegroundService
 import com.example.service.OverlayService
 import com.example.service.TimerNotificationService
@@ -45,15 +51,69 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
+import java.util.UUID
+
+data class LimitGroupMetadata(
+    val id: String,
+    val name: String,
+    val iconKey: String? = null,
+    val isEmoji: Boolean = false,
+    val colorHex: Long? = null,
+    val apps: List<String> = emptyList()
+)
+
+data class LimitUiModel(
+    val id: String,
+    val name: String,
+    val iconKey: String? = null,
+    val isEmoji: Boolean = false,
+    val colorHex: Long? = null,
+    val apps: List<String> = emptyList(),
+    val limitDurationMillis: Long,
+    val isActive: Boolean = true,
+    val lockExpirationTimestamp: Long? = null,
+    val entities: List<AppLimitEntity> = emptyList(),
+    val isGroupMetadata: Boolean = false
+) {
+    val primaryPackage: String get() = apps.firstOrNull() ?: id
+
+    fun isLockedNow(now: Long = System.currentTimeMillis()): Boolean {
+        return lockExpirationTimestamp != null && now < lockExpirationTimestamp
+    }
+
+    fun usedMillisFrom(usageMap: Map<String, Long>): Long {
+        return apps.sumOf { usageMap[it] ?: 0L }
+    }
+}
 
 class PomodoroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = PomodoroRepository.getInstance(application)
     private val blockRepository = BlockRepository.getInstance(application)
+    private val insightsRepository = InsightsRepository.getInstance(application)
+    private val personalInsightsRecorder = PersonalInsightsRecorder.getInstance(application)
+    private val personalInsightsRepository = PersonalInsightsRepository.getInstance(application)
+
+    private val _todayInsights = MutableStateFlow<TodayInsightsSnapshot?>(null)
+    val todayInsights: StateFlow<TodayInsightsSnapshot?> = _todayInsights.asStateFlow()
+
+    private val _weekInsights = MutableStateFlow<WeekInsightsSnapshot?>(null)
+    val weekInsights: StateFlow<WeekInsightsSnapshot?> = _weekInsights.asStateFlow()
+
+    val personalInsights: StateFlow<PersonalInsightsSnapshot> = personalInsightsRepository
+        .observeSnapshot()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = PersonalInsightsSnapshot.empty()
+        )
 
     val timerState: StateFlow<TimerState> = repository.timerState
     val settings: StateFlow<TimerSettings> = repository.settings
@@ -69,6 +129,69 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     private val _appLimitUsageMap = MutableStateFlow<Map<String, Long>>(emptyMap())
     val appLimitUsageMap: StateFlow<Map<String, Long>> = _appLimitUsageMap.asStateFlow()
+
+    private val limitGroupsPrefs = application.getSharedPreferences("limit_groups_prefs", Context.MODE_PRIVATE)
+    private val _limitGroupMetaList = MutableStateFlow<List<LimitGroupMetadata>>(loadLimitGroupMetadata())
+
+    val limitGroups: StateFlow<List<LimitUiModel>> = combine(appLimits, _limitGroupMetaList) { entities, metaList ->
+        val entitiesByPkg = entities.associateBy { it.packageName }
+        val claimedPackages = mutableSetOf<String>()
+        val result = mutableListOf<LimitUiModel>()
+
+        for (meta in metaList) {
+            val matchedEntities = meta.apps.mapNotNull { pkg -> entitiesByPkg[pkg] }
+            if (matchedEntities.isNotEmpty()) {
+                val activeApps = matchedEntities.map { it.packageName }
+                claimedPackages.addAll(activeApps)
+                val first = matchedEntities.first()
+                val activeLock = matchedEntities
+                    .mapNotNull { it.lockExpirationTimestamp }
+                    .maxOrNull()
+                result.add(
+                    LimitUiModel(
+                        id = meta.id,
+                        name = meta.name.ifBlank { first.appName },
+                        iconKey = meta.iconKey,
+                        isEmoji = meta.isEmoji,
+                        colorHex = meta.colorHex,
+                        apps = activeApps,
+                        limitDurationMillis = first.limitDurationMillis,
+                        isActive = matchedEntities.any { it.isActive },
+                        lockExpirationTimestamp = activeLock,
+                        entities = matchedEntities,
+                        isGroupMetadata = true
+                    )
+                )
+            }
+        }
+
+        // Include standalone/legacy single-app AppLimitEntity records
+        for (entity in entities) {
+            if (entity.packageName !in claimedPackages) {
+                result.add(
+                    LimitUiModel(
+                        id = entity.packageName,
+                        name = entity.appName,
+                        iconKey = null,
+                        isEmoji = false,
+                        colorHex = null,
+                        apps = listOf(entity.packageName),
+                        limitDurationMillis = entity.limitDurationMillis,
+                        isActive = entity.isActive,
+                        lockExpirationTimestamp = entity.lockExpirationTimestamp,
+                        entities = listOf(entity),
+                        isGroupMetadata = false
+                    )
+                )
+            }
+        }
+
+        result
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList()
+    )
 
     // ==========================================
     // PART 5: APP ENFORCER & INTERCEPT OVERLAY STATE
@@ -127,11 +250,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         override fun onSensorChanged(event: SensorEvent?) {
             if (event?.sensor?.type == Sensor.TYPE_STEP_COUNTER && event.values.isNotEmpty()) {
                 val rawSteps = event.values[0].toInt()
+                if (rawSteps < 0) return
                 latestRawSensorSteps = rawSteps
                 currentSensorSteps = event.values[0]
                 Log.d("Pedometer", "Step sensor event received: rawSteps=$rawSteps")
                 checkAndInitBaseline(event.values[0])
-                lockBaselineForNullBlocks(rawSteps)
+                blockRepository.onStepSensorReading(rawSteps)
             }
         }
 
@@ -165,10 +289,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Link Pomodoro Focus Completion (Window 0 -> Blocks)
-        repository.onFocusSessionCompleted = { completedFocusMinutes ->
-            onFocusSessionFinished(completedFocusMinutes)
-        }
+        // Focus goals are credited live minute-by-minute inside PomodoroRepository.startTicker()
+        repository.onFocusSessionCompleted = null
 
         // Observe timer running status to manage foreground notification service
         viewModelScope.launch {
@@ -197,6 +319,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
         // Sync persistent enforcer foreground service
         syncEnforcerService()
+
+        // Lazy 180-day pruning for isolated Personal Insights tables on Dispatchers.IO
+        personalInsightsRecorder.pruneIfNeededAsync()
     }
 
     /**
@@ -224,6 +349,15 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
                 isSensorRegistered = true
                 Log.d("Pedometer", "Step counter registered with SENSOR_DELAY_NORMAL. Hardware batches events (10-15 steps before update).")
             }
+        }
+    }
+
+    private fun flushStepSensor() {
+        registerStepSensor()
+        if (isSensorRegistered) {
+            try {
+                sensorManager?.flush(stepSensorListener)
+            } catch (_: Exception) {}
         }
     }
 
@@ -296,8 +430,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Executes queries for App Usage (UsageStatsManager) and Pedometer (SensorManager)
-     * and updates active blocks with their current progress.
+     * Queries App Usage (UsageStatsManager) and updates active AppTime goals monotonically.
+     * Steps are exclusively driven by BlockRepository.onStepSensorReading(), and Focus minutes
+     * are exclusively driven live minute-by-minute by PomodoroRepository.startTicker().
      */
     fun updateActiveBlocksLiveProgress() {
         val context = getApplication<Application>()
@@ -311,7 +446,7 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         val todayMidnight = getTodayMidnightMillis()
         val now = System.currentTimeMillis()
 
-        // A. App Usage Tracking (Digital Wellbeing-aligned via getExactUsageMap)
+        // App Usage Tracking (Digital Wellbeing-aligned via getExactUsageMap)
         val hasUsagePerm = hasUsageStatsPermission(context)
         val usageMap: Map<String, Long> = if (hasUsagePerm) {
             try {
@@ -323,114 +458,13 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             emptyMap()
         }
 
-        // B. Step Counting (Calibrated: divide raw delta by 2 to match OS pedometer stride logic)
-        val currentStepsToday = if (currentSensorSteps != null && baselineSteps != null) {
-            val rawDelta = (currentSensorSteps!!.toInt() - baselineSteps!!.toInt()).coerceAtLeast(0)
-            rawDelta / 2
-        } else null
-
-        // Apply progress updates to active blocks
-        var hasChanges = false
-        val updatedBlocks = currentBlocks.map { block ->
-            if (block.isActive) {
-                var blockChanged = false
-                val currentBlockBaseline = block.stepBaseline ?: latestRawSensorSteps
-                if (block.stepBaseline == null && latestRawSensorSteps != null) {
-                    blockChanged = true
-                }
-
-                val updatedGoals = block.goals.map { goal ->
-                    when (goal) {
-                        is Goal.AppTime -> {
-                            if (goal.currentMinutes >= goal.targetMinutes) {
-                                if (goal.currentMinutes > goal.targetMinutes) {
-                                    blockChanged = true
-                                    goal.copy(currentMinutes = goal.targetMinutes)
-                                } else {
-                                    goal
-                                }
-                            } else {
-                                val targetPkg = goal.appTimePackageName
-                                val liveUsage = if (hasUsagePerm) {
-                                    usageMap[targetPkg] ?: 0L
-                                } else 0L
-                                val blockUsageMillis = (liveUsage - goal.baselineAppTimeMillis).coerceAtLeast(0L)
-                                val calculatedMinutes = (blockUsageMillis / 60_000L).toInt()
-                                val newMinutes = calculatedMinutes.coerceAtMost(goal.targetMinutes)
-                                if (newMinutes != goal.currentMinutes) {
-                                    blockChanged = true
-                                    goal.copy(currentMinutes = newMinutes)
-                                } else {
-                                    goal
-                                }
-                            }
-                        }
-                        is Goal.Steps -> {
-                            if (goal.currentSteps >= goal.targetSteps) {
-                                if (goal.currentSteps > goal.targetSteps) {
-                                    blockChanged = true
-                                    goal.copy(currentSteps = goal.targetSteps)
-                                } else {
-                                    goal
-                                }
-                            } else {
-                                val delta = if (latestRawSensorSteps != null && currentBlockBaseline != null) {
-                                    (latestRawSensorSteps!! - currentBlockBaseline).coerceAtLeast(0)
-                                } else {
-                                    0
-                                }
-                                val calculatedSteps = delta / 2
-                                val currentStepsForBlock = calculatedSteps.coerceAtMost(goal.targetSteps)
-                                if (currentStepsForBlock != goal.currentSteps) {
-                                    blockChanged = true
-                                    goal.copy(currentSteps = currentStepsForBlock)
-                                } else {
-                                    goal
-                                }
-                            }
-                        }
-                        is Goal.Focus -> {
-                            // Focus goals are incrementally credited upon Pomodoro session completion
-                            if (goal.currentMinutes > goal.targetMinutes) {
-                                blockChanged = true
-                                goal.copy(currentMinutes = goal.targetMinutes)
-                            } else {
-                                goal
-                            }
-                        }
-                    }
-                }
-                if (blockChanged) {
-                    hasChanges = true
-                    block.copy(goals = updatedGoals, stepBaseline = currentBlockBaseline)
-                } else {
-                    block
-                }
-            } else {
-                block
-            }
-        }
-
-        if (hasChanges) {
-            val updatesByBlockId = updatedBlocks.associate { it.id to (it.goals to it.stepBaseline) }
-            blockRepository.mergeProgressUpdates(updatesByBlockId)
-        }
-    }
-
-    /**
-     * Focus (Pomodoro) Linkage:
-     * When a Pomodoro session successfully finishes (timer reaches 0), iterates through all
-     * active Blocks. If a block has a Focus goal, adds the session's duration to currentMinutes,
-     * capped at targetMinutes.
-     */
-    fun onFocusSessionFinished(durationMinutes: Int) {
-        val currentBlocks = blockRepository.blocks.value
         val updatesByBlockId = mutableMapOf<String, Pair<List<Goal>, Int?>>()
         for (block in currentBlocks) {
-            if (block.isActive) {
-                var blockChanged = false
-                val updatedGoals = block.goals.map { goal ->
-                    if (goal is Goal.Focus) {
+            if (!block.isActive) continue
+            var blockChanged = false
+            val updatedGoals = block.goals.map { goal ->
+                when (goal) {
+                    is Goal.AppTime -> {
                         if (goal.currentMinutes >= goal.targetMinutes) {
                             if (goal.currentMinutes > goal.targetMinutes) {
                                 blockChanged = true
@@ -438,60 +472,157 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
                             } else {
                                 goal
                             }
-                        } else {
-                            val newMinutes = (goal.currentMinutes + durationMinutes).coerceAtMost(goal.targetMinutes)
+                        } else if (hasUsagePerm && goal.appTimePackageName.isNotBlank()) {
+                            val liveUsage = usageMap[goal.appTimePackageName] ?: 0L
+                            val blockUsageMillis = (liveUsage - goal.baselineAppTimeMillis).coerceAtLeast(0L)
+                            val calculatedMinutes = (blockUsageMillis / 60_000L).toInt()
+                            val newMinutes = maxOf(goal.currentMinutes, calculatedMinutes)
+                                .coerceAtMost(goal.targetMinutes)
                             if (newMinutes != goal.currentMinutes) {
                                 blockChanged = true
                                 goal.copy(currentMinutes = newMinutes)
                             } else {
                                 goal
                             }
+                        } else {
+                            goal
                         }
-                    } else {
-                        goal
+                    }
+                    is Goal.Steps -> {
+                        // Managed solely by BlockRepository.onStepSensorReading()
+                        if (goal.currentSteps > goal.targetSteps) {
+                            blockChanged = true
+                            goal.copy(currentSteps = goal.targetSteps)
+                        } else {
+                            goal
+                        }
+                    }
+                    is Goal.Focus -> {
+                        // Managed live minute-by-minute by PomodoroRepository.startTicker()
+                        if (goal.currentMinutes > goal.targetMinutes) {
+                            blockChanged = true
+                            goal.copy(currentMinutes = goal.targetMinutes)
+                        } else {
+                            goal
+                        }
                     }
                 }
-                if (blockChanged) {
-                    updatesByBlockId[block.id] = updatedGoals to block.stepBaseline
-                }
+            }
+            if (blockChanged) {
+                updatesByBlockId[block.id] = updatedGoals to block.stepBaseline
             }
         }
+
         if (updatesByBlockId.isNotEmpty()) {
             blockRepository.mergeProgressUpdates(updatesByBlockId)
         }
     }
 
-    private fun lockBaselineForNullBlocks(rawSteps: Int) {
-        val updatesByBlockId = mutableMapOf<String, Pair<List<Goal>, Int?>>()
-        for (block in blockRepository.blocks.value) {
-            if (block.stepBaseline == null) {
-                updatesByBlockId[block.id] = block.goals to rawSteps
+    fun refreshInsights() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val today = insightsRepository.getTodayInsights()
+                val week = insightsRepository.getWeekInsights()
+                _todayInsights.value = today
+                _weekInsights.value = week
+            } catch (_: Exception) {
+                // Defensive against transient system service / DB errors
             }
-        }
-        if (updatesByBlockId.isNotEmpty()) {
-            blockRepository.mergeProgressUpdates(updatesByBlockId)
         }
     }
 
     fun saveBlock(newBlock: Block) {
-        val blockWithBaseline = if (newBlock.stepBaseline == null && latestRawSensorSteps != null) {
-            newBlock.copy(stepBaseline = latestRawSensorSteps)
-        } else {
-            newBlock
+        val existingBlock = blockRepository.blocks.value.firstOrNull { it.id == newBlock.id }
+        val isNewBlock = existingBlock == null
+        val existingAppTime = existingBlock?.goals?.filterIsInstance<Goal.AppTime>()?.firstOrNull()
+        val incomingAppTime = newBlock.goals.filterIsInstance<Goal.AppTime>().firstOrNull()
+        val existingSteps = existingBlock?.goals?.filterIsInstance<Goal.Steps>()?.firstOrNull()
+        val hasStepsGoal = newBlock.goals.any { it is Goal.Steps }
+
+        val needsAppTimeBaseline = incomingAppTime != null &&
+            incomingAppTime.appTimePackageName.isNotBlank() &&
+            (isNewBlock || existingAppTime?.packageName != incomingAppTime.packageName)
+
+        // Ensure new blocks NEVER default stepBaseline to 0 and start strictly at 0 steps
+        val freshStepBaseline = blockRepository.getFreshSensorSteps(maxAgeMillis = 5_000L)
+        val normalizedStepBaseline = when {
+            !hasStepsGoal -> null
+            isNewBlock || existingSteps == null -> freshStepBaseline
+            else -> newBlock.stepBaseline?.takeIf { it > 0 } ?: existingBlock.stepBaseline
         }
-        val index = blocks.indexOfFirst { it.id == blockWithBaseline.id }
-        if (index != -1) {
-            blocks[index] = blockWithBaseline // Update existing
-        } else {
-            blocks.add(blockWithBaseline) // Add completely new
+
+        val normalizedGoals = newBlock.goals.map { goal ->
+            when (goal) {
+                is Goal.Steps -> {
+                    if (isNewBlock || existingSteps == null) {
+                        goal.copy(currentSteps = 0)
+                    } else {
+                        goal
+                    }
+                }
+                is Goal.AppTime -> {
+                    if (needsAppTimeBaseline) goal.copy(currentMinutes = 0) else goal
+                }
+                is Goal.Focus -> goal
+            }
         }
-        val existingInRepo = blockRepository.blocks.value.any { it.id == blockWithBaseline.id }
-        if (existingInRepo) {
-            blockRepository.updateBlock(blockWithBaseline)
+
+        val baseBlock = newBlock.copy(
+            goals = normalizedGoals,
+            stepBaseline = normalizedStepBaseline
+        )
+
+        if (needsAppTimeBaseline) {
+            val context = getApplication<Application>()
+            viewModelScope.launch(Dispatchers.IO) {
+                val todayMidnight = getTodayMidnightMillis()
+                val now = System.currentTimeMillis()
+                val baselineMillis = if (hasUsageStatsPermission(context)) {
+                    try {
+                        getExactUsageMap(context, todayMidnight, now)[incomingAppTime!!.appTimePackageName] ?: 0L
+                    } catch (_: Exception) {
+                        0L
+                    }
+                } else {
+                    0L
+                }
+                val finalGoals = baseBlock.goals.map { g ->
+                    if (g is Goal.AppTime && g.packageName == incomingAppTime!!.packageName) {
+                        g.copy(currentMinutes = 0, baselineAppTimeMillis = baselineMillis)
+                    } else {
+                        g
+                    }
+                }
+                val finalBlock = baseBlock.copy(goals = finalGoals)
+                persistBlockAndSync(finalBlock, isNewBlock, hasStepsGoal)
+            }
         } else {
-            blockRepository.addBlock(blockWithBaseline)
+            persistBlockAndSync(baseBlock, isNewBlock, hasStepsGoal)
         }
-        syncEnforcerService()
+    }
+
+    private fun persistBlockAndSync(blockToPersist: Block, isNewBlock: Boolean, hasStepsGoal: Boolean) {
+        if (isNewBlock) {
+            blockRepository.addBlock(blockToPersist)
+        } else {
+            blockRepository.updateBlock(blockToPersist)
+        }
+        viewModelScope.launch(Dispatchers.Main) {
+            val index = blocks.indexOfFirst { it.id == blockToPersist.id }
+            val latestFromRepo = blockRepository.blocks.value.firstOrNull { it.id == blockToPersist.id } ?: blockToPersist
+            if (index != -1) {
+                blocks[index] = latestFromRepo
+            } else {
+                blocks.add(latestFromRepo)
+            }
+            syncEnforcerService()
+            if (hasStepsGoal && latestFromRepo.isActive) {
+                flushStepSensor()
+                try {
+                    EnforcerForegroundService.flushStepSensor(getApplication())
+                } catch (_: Exception) {}
+            }
+        }
     }
 
     // ==========================================
@@ -499,11 +630,20 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     // ==========================================
     fun syncEnforcerService(currentLimits: List<AppLimitEntity> = appLimits.value) {
         val context = getApplication<Application>()
+        val hasActiveStepBlocks = blocks.any {
+            it.isActive && it.goals.any { g -> g is Goal.Steps }
+        }
         val hasActiveBlocks = blocks.any {
-            it.isActive && (it.restrictedApps.isNotEmpty() || it.goals.any { g -> g is Goal.AppTime && g.appTimePackageName.isNotBlank() })
+            it.isActive && (
+                it.restrictedApps.isNotEmpty() ||
+                    it.goals.any { g -> g is Goal.AppTime && g.appTimePackageName.isNotBlank() } ||
+                    it.goals.any { g -> g is Goal.Steps }
+                )
         }
         val hasAppLimits = currentLimits.any { it.isActive }
-        if ((hasActiveBlocks || hasAppLimits) && hasUsageStatsPermission(context)) {
+        val shouldRun = (hasActiveBlocks || hasAppLimits) &&
+            (hasUsageStatsPermission(context) || hasActiveStepBlocks)
+        if (shouldRun) {
             EnforcerForegroundService.start(context)
         } else if (!hasActiveBlocks && !hasAppLimits) {
             EnforcerForegroundService.stop(context)
@@ -536,6 +676,20 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             blocks.removeAt(index)
         }
         blockRepository.removeBlock(blockId)
+        syncEnforcerService()
+    }
+
+    fun restoreBlocks(restoredBlocks: List<Block>) {
+        if (restoredBlocks.isEmpty()) return
+        val existingIds = blockRepository.blocks.value.map { it.id }.toSet()
+        restoredBlocks.forEach { block ->
+            if (block.id !in existingIds) {
+                if (blocks.none { it.id == block.id }) {
+                    blocks.add(block)
+                }
+                blockRepository.addBlock(block)
+            }
+        }
         syncEnforcerService()
     }
 
@@ -579,6 +733,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun restoreAppLimit(entity: AppLimitEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveAppLimit(entity)
+        }
+    }
+
     fun emergencyUnlockAppLimit(entity: AppLimitEntity) {
         if (blockRepository.consumeLimitsHeart()) {
             viewModelScope.launch(Dispatchers.IO) {
@@ -589,6 +749,188 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
     fun activateTemporaryBypass(packageName: String) {
         blockRepository.activateTemporaryBypass(packageName)
+    }
+
+    fun activateTemporaryBypassForGroup(group: LimitUiModel) {
+        group.apps.forEach { pkg ->
+            blockRepository.activateTemporaryBypass(pkg)
+        }
+    }
+
+    fun saveLimitGroup(
+        existingGroup: LimitUiModel?,
+        name: String,
+        iconKey: String?,
+        isEmoji: Boolean,
+        colorHex: Long?,
+        apps: List<String>,
+        limitDurationMillis: Long
+    ) {
+        val cleanApps = apps.distinct().filter { it.isNotBlank() }
+        if (cleanApps.isEmpty() || limitDurationMillis <= 0L) return
+
+        val groupId = existingGroup?.takeIf { it.isGroupMetadata }?.id
+            ?: existingGroup?.id?.takeIf { cleanApps.size == 1 && cleanApps.first() == it }
+            ?: UUID.randomUUID().toString()
+        val displayName = name.trim().ifBlank { existingGroup?.name ?: "Limit" }
+        val preserveActive = existingGroup?.isActive ?: true
+        val preserveLock = existingGroup?.lockExpirationTimestamp
+
+        val newMeta = LimitGroupMetadata(
+            id = groupId,
+            name = displayName,
+            iconKey = iconKey,
+            isEmoji = isEmoji,
+            colorHex = colorHex,
+            apps = cleanApps
+        )
+
+        val currentMeta = _limitGroupMetaList.value.toMutableList()
+        // Remove any previous metadata entry with this id OR overlapping packages
+        currentMeta.removeAll { old ->
+            old.id == existingGroup?.id || old.id == groupId
+        }
+        val cleanedOtherMeta = currentMeta.mapNotNull { other ->
+            val filteredApps = other.apps.filterNot { it in cleanApps }
+            if (filteredApps.isEmpty()) null else other.copy(apps = filteredApps)
+        }.toMutableList()
+        cleanedOtherMeta.add(newMeta)
+        persistLimitGroupMetadata(cleanedOtherMeta)
+        _limitGroupMetaList.value = cleanedOtherMeta
+
+        viewModelScope.launch(Dispatchers.IO) {
+            // Delete orphaned entities removed from the existing group
+            val removedPkgs = existingGroup?.apps.orEmpty().filterNot { it in cleanApps }
+            removedPkgs.forEach { pkg ->
+                repository.getAppLimitByPackage(pkg)?.let { oldEntity ->
+                    repository.deleteAppLimit(oldEntity)
+                }
+            }
+            // Insert/update backing Room row for each selected app
+            cleanApps.forEach { pkg ->
+                val existingEntity = repository.getAppLimitByPackage(pkg)
+                repository.saveAppLimit(
+                    AppLimitEntity(
+                        packageName = pkg,
+                        appName = displayName,
+                        limitDurationMillis = limitDurationMillis,
+                        lockExpirationTimestamp = preserveLock ?: existingEntity?.lockExpirationTimestamp,
+                        isActive = if (existingGroup != null) preserveActive else (existingEntity?.isActive ?: true)
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleLimitGroupActive(group: LimitUiModel, isActive: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            group.apps.forEach { pkg ->
+                repository.updateAppLimitActive(pkg, isActive)
+            }
+        }
+    }
+
+    fun lockLimitGroup(group: LimitUiModel, lockExpirationTimestamp: Long) {
+        if (!group.isActive) return
+        viewModelScope.launch(Dispatchers.IO) {
+            group.apps.forEach { pkg ->
+                repository.updateAppLimitLock(pkg, lockExpirationTimestamp)
+            }
+        }
+    }
+
+    fun emergencyUnlockLimitGroup(group: LimitUiModel) {
+        if (blockRepository.consumeLimitsHeart()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                group.apps.forEach { pkg ->
+                    repository.updateAppLimitLock(pkg, null)
+                }
+            }
+        }
+    }
+
+    fun removeLimitGroup(group: LimitUiModel) {
+        if (group.isGroupMetadata) {
+            val updatedMeta = _limitGroupMetaList.value.filterNot { it.id == group.id }
+            persistLimitGroupMetadata(updatedMeta)
+            _limitGroupMetaList.value = updatedMeta
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            group.entities.forEach { entity ->
+                repository.deleteAppLimit(entity)
+            }
+        }
+    }
+
+    fun restoreLimitGroup(group: LimitUiModel) {
+        if (group.isGroupMetadata) {
+            val current = _limitGroupMetaList.value.filterNot { it.id == group.id }.toMutableList()
+            current.add(
+                LimitGroupMetadata(
+                    id = group.id,
+                    name = group.name,
+                    iconKey = group.iconKey,
+                    isEmoji = group.isEmoji,
+                    colorHex = group.colorHex,
+                    apps = group.apps
+                )
+            )
+            persistLimitGroupMetadata(current)
+            _limitGroupMetaList.value = current
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            group.entities.forEach { entity ->
+                repository.saveAppLimit(entity)
+            }
+        }
+    }
+
+    private fun loadLimitGroupMetadata(): List<LimitGroupMetadata> {
+        val raw = limitGroupsPrefs.getString(KEY_LIMIT_GROUPS_JSON, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<LimitGroupMetadata>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").takeIf { it.isNotBlank() } ?: continue
+                val name = obj.optString("name", "")
+                val iconKey = if (obj.isNull("iconKey")) null else obj.optString("iconKey").takeIf { it.isNotBlank() }
+                val isEmoji = obj.optBoolean("isEmoji", false)
+                val colorHex = if (obj.isNull("colorHex")) null else obj.optLong("colorHex")
+                val appsArr = obj.optJSONArray("apps")
+                val apps = mutableListOf<String>()
+                if (appsArr != null) {
+                    for (j in 0 until appsArr.length()) {
+                        val pkg = appsArr.optString(j, "")
+                        if (pkg.isNotBlank()) apps.add(pkg)
+                    }
+                }
+                if (apps.isNotEmpty()) {
+                    list.add(LimitGroupMetadata(id, name, iconKey, isEmoji, colorHex, apps))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistLimitGroupMetadata(groups: List<LimitGroupMetadata>) {
+        val arr = JSONArray()
+        groups.forEach { g ->
+            val obj = JSONObject().apply {
+                put("id", g.id)
+                put("name", g.name)
+                if (g.iconKey != null) put("iconKey", g.iconKey) else put("iconKey", JSONObject.NULL)
+                put("isEmoji", g.isEmoji)
+                if (g.colorHex != null) put("colorHex", g.colorHex) else put("colorHex", JSONObject.NULL)
+                val appsArr = JSONArray()
+                g.apps.forEach { appsArr.put(it) }
+                put("apps", appsArr)
+            }
+            arr.put(obj)
+        }
+        limitGroupsPrefs.edit().putString(KEY_LIMIT_GROUPS_JSON, arr.toString()).apply()
     }
 
     fun consumeHeart() {
@@ -701,6 +1043,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         OverlayService.stop(getApplication())
         blockRepository.checkTimeBasedResets()
         registerStepSensor()
+        if (blocks.any { it.isActive && it.goals.any { g -> g is Goal.Steps } }) {
+            flushStepSensor()
+        }
         syncEnforcerService()
         viewModelScope.launch(Dispatchers.IO) {
             UninstalledAppCleaner.pruneUninstalledApps(getApplication())
@@ -708,6 +1053,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             updateActiveBlocksLiveProgress()
             updateAppLimitsLiveUsage()
         }
+        refreshInsights()
+        personalInsightsRecorder.pruneIfNeededAsync()
     }
 
     override fun onCleared() {
@@ -722,5 +1069,6 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     companion object {
         private const val KEY_BASELINE_STEPS = "baseline_steps"
         private const val KEY_BASELINE_DATE = "baseline_date"
+        private const val KEY_LIMIT_GROUPS_JSON = "groups_json"
     }
 }

@@ -3,7 +3,7 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_matte_glass"
+    android:background="@drawable/bg_widget_matte_glass_card"
     android:clipToOutline="true">
 
     <FrameLayout
@@ -11,124 +11,174 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- App Limit 3x2 Medium Rectangle -->
+        <!-- App Limit 3x2: Up to 2 Equal-Weight Left Rows + 2 Vertical Glowing Bars on Right -->
         <LinearLayout
             android:id="@+id/widget_limit_content"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="13dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="13dp"
+            android:paddingBottom="10dp">
 
-            <!-- Top Row: 36dp app icon badge + Title/subtitle + ON/OFF pill bitmap (52x26dp) -->
+            <!-- Left Column: Uniformly Distributed App Rows (Zero footer text) -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.54"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <ImageView
-                    android:id="@+id/widget_limit_icon"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:contentDescription="@string/widget_limit_icon_desc"
-                    android:scaleType="fitCenter" />
-
+                <!-- Row 1 -->
                 <LinearLayout
-                    android:id="@+id/widget_limit_header_tap"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="8dp"
+                    android:id="@+id/widget_limit_row_1"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/widget_limit_title"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif-medium"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/widget_limit_title"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp" />
-
-                    <TextView
-                        android:id="@+id/widget_limit_subtitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:fontFamily="sans-serif"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="18m left"
-                        android:textColor="#8A8A92"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/widget_limit_toggle_pill"
-                    android:layout_width="52dp"
-                    android:layout_height="26dp"
-                    android:contentDescription="@string/widget_limit_title"
-                    android:scaleType="fitCenter" />
-            </LinearLayout>
-
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <!-- Middle Row: Tabular usage + 30dp flat dark circular Lock button -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/widget_limit_usage_text"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="0h 42m / 1h 0m"
-                    android:textColor="#F5F5F7"
-                    android:textSize="14sp" />
-
-                <FrameLayout
-                    android:id="@+id/widget_limit_lock_btn"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:background="@drawable/bg_widget_circle_frosted"
-                    android:contentDescription="@string/widget_limit_lock_desc">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <ImageView
-                        android:id="@+id/widget_limit_lock_btn_icon"
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_widget_unlock" />
-                </FrameLayout>
+                        android:id="@+id/widget_limit_icon_1"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:contentDescription="@string/widget_limit_icon_desc"
+                        android:scaleType="fitCenter" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="9dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/widget_limit_title_1"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="@string/widget_limit_title"
+                            android:textColor="#F5F5F7"
+                            android:textSize="13dp" />
+
+                        <TextView
+                            android:id="@+id/widget_limit_sub_1"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="72% · 25m left"
+                            android:textColor="#C4C4CC"
+                            android:textSize="10.5dp" />
+
+                        <TextView
+                            android:id="@+id/widget_limit_cap_1"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="1dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="Limit: 1h"
+                            android:textColor="#8A8A92"
+                            android:textSize="9.5dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Row 2 -->
+                <LinearLayout
+                    android:id="@+id/widget_limit_row_2"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/widget_limit_icon_2"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:contentDescription="@string/widget_limit_icon_desc"
+                        android:scaleType="fitCenter" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="9dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/widget_limit_title_2"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="@string/widget_limit_title"
+                            android:textColor="#F5F5F7"
+                            android:textSize="13dp" />
+
+                        <TextView
+                            android:id="@+id/widget_limit_sub_2"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="60% · 20m left"
+                            android:textColor="#C4C4CC"
+                            android:textSize="10.5dp" />
+
+                        <TextView
+                            android:id="@+id/widget_limit_cap_2"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="1dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:fontFeatureSettings="tnum"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:text="Limit: 50m"
+                            android:textColor="#8A8A92"
+                            android:textSize="9.5dp" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
 
-            <!-- Bottom: Slim 4dp semantic progress bar -->
-            <ImageView
-                android:id="@+id/widget_limit_progress_bar"
-                android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:contentDescription="@string/widget_limit_progress_desc"
-                android:scaleType="fitXY" />
+            <!-- Right Column: Single Aspect-Matched Vertical Glowing Bars Canvas Bitmap -->
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.46"
+                android:paddingStart="8dp">
+
+                <ImageView
+                    android:id="@+id/widget_limit_bars_panel"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/widget_limit_progress_desc"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
         </LinearLayout>
 
         <!-- Empty / Removed State -->
@@ -144,21 +194,27 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/widget_item_removed_title"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp" />
+                android:textColor="#F5F5F7"
+                android:textSize="14dp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif"
                 android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/widget_item_removed_subtitle"
                 android:textColor="#8A8A92"
-                android:textSize="12sp" />
+                android:textSize="11.5dp" />
         </LinearLayout>
     </FrameLayout>
 </FrameLayout>

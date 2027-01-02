@@ -238,11 +238,18 @@ class WidgetInflationTest {
                 val views = RemoteViews(context.packageName, layout).apply {
                     setViewVisibility(R.id.widget_limit_content, View.VISIBLE)
                     setViewVisibility(R.id.widget_limit_empty, View.GONE)
-                    setImageViewBitmap(R.id.widget_limit_icon, icon)
-                    setImageViewBitmap(R.id.widget_limit_toggle_pill, pill)
-                    setImageViewBitmap(R.id.widget_limit_progress_bar, bar)
-                    if (layout != R.layout.widget_limit_2x2 && lockIcon != null) {
-                        setImageViewBitmap(R.id.widget_limit_lock_btn_icon, lockIcon)
+                    if (layout == R.layout.widget_limit_2x2) {
+                        setImageViewBitmap(R.id.widget_limit_icon, icon)
+                        setImageViewBitmap(R.id.widget_limit_status_pill, pill)
+                        setImageViewBitmap(R.id.widget_limit_progress_bar, bar)
+                    } else {
+                        setImageViewBitmap(R.id.widget_limit_icon_1, icon)
+                        setTextViewText(R.id.widget_limit_title_1, state.appName)
+                        setViewVisibility(R.id.widget_limit_row_1, View.VISIBLE)
+                        setImageViewBitmap(R.id.widget_limit_bars_panel, bar)
+                        if (lockIcon != null) {
+                            setImageViewBitmap(R.id.widget_limit_icon_2, lockIcon)
+                        }
                     }
                 }
                 views.apply(context, parent)

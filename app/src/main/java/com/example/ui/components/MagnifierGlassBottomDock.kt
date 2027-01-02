@@ -78,10 +78,13 @@ import kotlin.math.sqrt
  * Automatically parks when settled (0% idle CPU).
  */
 @Stable
-private class LiquidDockPhysics(initialSlot: Float) {
+internal class LiquidDockPhysics(initialSlot: Float, slotCount: Int = 3) {
+    private val maxSlot = (slotCount - 1).coerceAtLeast(0)
+    private val maxSlotF = maxSlot.toFloat()
+
     // Public snapshot state read ONLY in draw/layer phases
-    var left by mutableFloatStateOf(initialSlot)
-    var right by mutableFloatStateOf(initialSlot + 1f)
+    var left by mutableFloatStateOf(initialSlot.coerceIn(0f, maxSlotF))
+    var right by mutableFloatStateOf(initialSlot.coerceIn(0f, maxSlotF) + 1f)
     var glass by mutableFloatStateOf(0f)
     var breath by mutableFloatStateOf(0f)
     var lean by mutableFloatStateOf(0f)
@@ -97,8 +100,8 @@ private class LiquidDockPhysics(initialSlot: Float) {
     private var driftYVel = 0f
 
     // Continuous targets written directly from pointer/effects (no coroutine churn!)
-    var targetLeft = initialSlot
-    var targetRight = initialSlot + 1f
+    var targetLeft = initialSlot.coerceIn(0f, maxSlotF)
+    var targetRight = initialSlot.coerceIn(0f, maxSlotF) + 1f
     var targetGlass = 0f
     var targetBreath = 0f
     var targetLean = 0f
@@ -111,8 +114,8 @@ private class LiquidDockPhysics(initialSlot: Float) {
     var glassHoldTimerSec = 0f
     var externalSyncActive = false
 
-    // Magnetic logo attraction state (always anchored to logo 0, 1, or 2)
-    var magneticAnchor = initialSlot.roundToInt().coerceIn(0, 2)
+    // Magnetic logo attraction state (always anchored to a valid slot 0..maxSlot)
+    var magneticAnchor = initialSlot.roundToInt().coerceIn(0, maxSlot)
     private var lastSnapDir = 0
     private var arrivalDir = 0
 
@@ -123,14 +126,15 @@ private class LiquidDockPhysics(initialSlot: Float) {
     }
 
     fun setTargetSlot(slot: Float, holdGlassSec: Float, boostVel: Float = 0f, isTap: Boolean = false) {
+        val safeSlot = slot.coerceIn(0f, maxSlotF)
         val currentCenter = (left + right) * 0.5f - 0.5f
-        val newMovingRight = slot >= currentCenter
+        val newMovingRight = safeSlot >= currentCenter
         movingRight = newMovingRight
-        magneticAnchor = slot.roundToInt().coerceIn(0, 2)
+        magneticAnchor = safeSlot.roundToInt().coerceIn(0, maxSlot)
         lastSnapDir = 0
         arrivalDir = 0
-        targetLeft = slot
-        targetRight = slot + 1f
+        targetLeft = safeSlot
+        targetRight = safeSlot + 1f
         if (boostVel != 0f) {
             leftVel += boostVel
             rightVel += boostVel
@@ -162,7 +166,7 @@ private class LiquidDockPhysics(initialSlot: Float) {
         smoothedVel: Float,
         dyNorm: Float
     ): Boolean {
-        val clampedProg = overProg.coerceIn(0f, 2f)
+        val clampedProg = overProg.coerceIn(0f, maxSlotF)
         var snapped = false
 
         // Reset reverse-direction hysteresis once safely seated near current anchor
@@ -175,8 +179,8 @@ private class LiquidDockPhysics(initialSlot: Float) {
         val leftBreak = if (lastSnapDir == 1) 0.55f else 0.50f
 
         val nextAnchor = when {
-            clampedProg >= magneticAnchor + rightBreak && magneticAnchor < 2 -> {
-                clampedProg.roundToInt().coerceIn(magneticAnchor + 1, 2)
+            clampedProg >= magneticAnchor + rightBreak && magneticAnchor < maxSlot -> {
+                clampedProg.roundToInt().coerceIn(magneticAnchor + 1, maxSlot)
             }
             clampedProg <= magneticAnchor - leftBreak && magneticAnchor > 0 -> {
                 clampedProg.roundToInt().coerceIn(0, magneticAnchor - 1)
@@ -213,14 +217,14 @@ private class LiquidDockPhysics(initialSlot: Float) {
         val delta = overProg - anchor
 
         if (overProg < 0f) {
-            // Rubber-band edge tension clinging to Logo 0 (15% tighter)
+            // Rubber-band edge tension clinging to first slot (15% tighter)
             targetLeft = overProg
             targetRight = 1f + overProg * 0.49f
-        } else if (overProg > 2f) {
-            // Rubber-band edge tension clinging to Logo 2 (15% tighter)
-            val ex = overProg - 2f
+        } else if (overProg > maxSlotF) {
+            // Rubber-band edge tension clinging to last slot (15% tighter)
+            val ex = overProg - maxSlotF
             targetRight = overProg + 1f
-            targetLeft = 2f + ex * 0.49f
+            targetLeft = maxSlotF + ex * 0.49f
         } else {
             val absD = abs(delta).coerceIn(0f, 0.55f)
             val u = (absD / 0.50f).coerceIn(0f, 1.08f)
@@ -262,7 +266,7 @@ private class LiquidDockPhysics(initialSlot: Float) {
         targetDriftY = dyNorm * 0.7f
         targetLean = when {
             overProg < 0f -> (overProg * 3.0f).coerceAtLeast(-0.85f)
-            overProg > 2f -> ((overProg - 2f) * 3.0f).coerceAtMost(0.85f)
+            overProg > maxSlotF -> ((overProg - maxSlotF) * 3.0f).coerceAtMost(0.85f)
             else -> (smoothedVel * 0.08f).coerceIn(-0.55f, 0.55f)
         }
         wake()
@@ -272,9 +276,9 @@ private class LiquidDockPhysics(initialSlot: Float) {
     fun releaseDrag(targetSlot: Float, releaseVel: Float) {
         isDragging = false
         isPressed = false
-        val safeTarget = targetSlot.coerceIn(0f, 2f)
+        val safeTarget = targetSlot.coerceIn(0f, maxSlotF)
         val currentCenter = (left + right) * 0.5f - 0.5f
-        val newAnchor = safeTarget.roundToInt().coerceIn(0, 2)
+        val newAnchor = safeTarget.roundToInt().coerceIn(0, maxSlot)
         val didSnapOnRelease = newAnchor != magneticAnchor
         magneticAnchor = newAnchor
         lastSnapDir = 0
@@ -1046,7 +1050,7 @@ fun MagnifierGlassBottomDock(
     }
 }
 
-private fun DrawScope.drawTranslucentGlassDockBar(
+internal fun DrawScope.drawTranslucentGlassDockBar(
     dockRect: Rect,
     path: Path,
     topColor: Color,
@@ -1118,7 +1122,7 @@ private fun DrawScope.drawTranslucentGlassDockBar(
     )
 }
 
-private fun DrawScope.drawLiquidDropletBackdrop(
+internal fun DrawScope.drawLiquidDropletBackdrop(
     lensRect: Rect,
     path: Path,
     e: Float,
@@ -1127,7 +1131,8 @@ private fun DrawScope.drawLiquidDropletBackdrop(
     dockSliderBg: Color,
     dockActiveRimColor: Color,
     outerHaloBrush: Brush,
-    innerGlowBrush: Brush
+    innerGlowBrush: Brush,
+    metricScale: Float = 1f
 ) {
     val l = lensRect.left
     val t = lensRect.top
@@ -1159,8 +1164,8 @@ private fun DrawScope.drawLiquidDropletBackdrop(
         val layers = 3
         for (i in layers downTo 1) {
             val frac = i / layers.toFloat()
-            val spread = (1.6f + e * 4.2f) * frac.dp.toPx()
-            val yOff = (1.6f + e * 3.8f) * frac.dp.toPx()
+            val spread = (1.6f + e * 4.2f) * frac.dp.toPx() * metricScale
+            val yOff = (1.6f + e * 3.8f) * frac.dp.toPx() * metricScale
             val a = ((if (isLight) 0.08f else 0.30f) * e / frac).coerceIn(0.02f, 0.30f)
             drawRoundRect(
                 color = Color.Black.copy(alpha = a),
@@ -1212,7 +1217,7 @@ private fun DrawScope.drawLiquidDropletBackdrop(
     }
 }
 
-private fun DrawScope.drawLiquidDropletGlowBorder(
+internal fun DrawScope.drawLiquidDropletGlowBorder(
     lensRect: Rect,
     e: Float,
     bloom: Float,
@@ -1282,8 +1287,7 @@ fun LandscapeVerticalDockRail(
     Box(
         modifier = modifier
             .size(width = railWidth, height = railHeight)
-            .clip(CircleShape)
-            .background(AppTheme.dockCapsuleBg)
+            .background(AppTheme.dockCapsuleBg, CircleShape)
             .border(1.dp, railBorderBrush, CircleShape)
             .testTag("landscape_vertical_dock_rail"),
         contentAlignment = Alignment.TopCenter
@@ -1315,6 +1319,7 @@ fun LandscapeVerticalDockRail(
                 )
 
                 val slotInteraction = remember { MutableInteractionSource() }
+                val slotPhysics = rememberLiquidJellyPhysics()
                 Box(
                     modifier = Modifier
                         .size(slotSize)
@@ -1322,7 +1327,8 @@ fun LandscapeVerticalDockRail(
                             interactionSource = slotInteraction,
                             shape = CircleShape,
                             expandAmount = 0.09f,
-                            consumeDragInsideDetach = true
+                            consumeDragInsideDetach = true,
+                            externalPhysics = slotPhysics
                         )
                         .clickable(
                             enabled = enabled,
@@ -1347,7 +1353,10 @@ fun LandscapeVerticalDockRail(
                                 scaleX = iconScale
                                 scaleY = iconScale
                             }
-                            .liquidPressContentTint(interactionSource = slotInteraction)
+                            .liquidPressContentTint(
+                                interactionSource = slotInteraction,
+                                physics = slotPhysics
+                            )
                     )
                 }
             }

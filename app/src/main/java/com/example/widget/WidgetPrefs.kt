@@ -13,6 +13,7 @@ object WidgetPrefs {
     private const val PREFIX_GOAL = "goal_widget_"
     private const val PREFIX_BLOCK = "block_widget_"
     private const val PREFIX_LIMIT = "limit_widget_"
+    private const val PREFIX_LIMIT_PKGS = "limit_pkgs_"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -57,7 +58,40 @@ object WidgetPrefs {
         return prefs(context).getString("$PREFIX_LIMIT$appWidgetId", null)?.takeIf { it.isNotBlank() }
     }
 
+    fun setLimitPackages(context: Context, appWidgetId: Int, packages: List<String>): Boolean {
+        val cleaned = packages
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(3)
+        val editor = prefs(context).edit()
+        if (cleaned.isEmpty()) {
+            editor.remove("$PREFIX_LIMIT_PKGS$appWidgetId")
+            editor.remove("$PREFIX_LIMIT$appWidgetId")
+        } else {
+            editor.putString("$PREFIX_LIMIT_PKGS$appWidgetId", cleaned.joinToString(","))
+            editor.putString("$PREFIX_LIMIT$appWidgetId", cleaned.first())
+        }
+        return editor.commit()
+    }
+
+    fun getLimitPackages(context: Context, appWidgetId: Int): List<String> {
+        val raw = prefs(context).getString("$PREFIX_LIMIT_PKGS$appWidgetId", null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = raw.split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(3)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return getLimitPackage(context, appWidgetId)?.let { listOf(it) } ?: emptyList()
+    }
+
     fun removeLimitBinding(context: Context, appWidgetId: Int) {
-        prefs(context).edit().remove("$PREFIX_LIMIT$appWidgetId").apply()
+        prefs(context).edit()
+            .remove("$PREFIX_LIMIT$appWidgetId")
+            .remove("$PREFIX_LIMIT_PKGS$appWidgetId")
+            .apply()
     }
 }

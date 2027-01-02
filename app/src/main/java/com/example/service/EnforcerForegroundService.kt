@@ -1,8 +1,6 @@
 package com.example.service
 
-import android.annotation.SuppressLint
-import android.app.ActivityManager
-import android.app.ActivityOptions
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -15,32 +13,21 @@ import android.content.Context
 import java.util.Calendar
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.Typeface
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
-import android.provider.Settings
-import android.view.Gravity
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.example.R
 import com.example.data.AppLimitEntity
 import com.example.model.Block
 import com.example.model.Goal
 import com.example.receiver.PackageChangeReceiver
 import com.example.repository.BlockRepository
 import com.example.repository.PomodoroRepository
-import com.example.ui.screens.AppBlockerActivity
 import com.example.util.UninstalledAppCleaner
 import com.example.util.getExactUsageMap
 import com.example.util.hasUsageStatsPermission
@@ -65,7 +52,6 @@ import kotlinx.coroutines.withContext
  */
 class EnforcerForegroundService : Service() {
 
-    private lateinit var windowManager: WindowManager
     private lateinit var blockRepository: BlockRepository
     private lateinit var pomodoroRepository: PomodoroRepository
     private var usageStatsManager: UsageStatsManager? = null
@@ -74,39 +60,83 @@ class EnforcerForegroundService : Service() {
     private var trackingJob: Job? = null
     private val appLimitsFlow = MutableStateFlow<List<AppLimitEntity>?>(null)
 
-    private var overlayRootView: EnforcerOverlayView? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
-    private var isOverlayShowing = false
-
     private var lastKnownForegroundPackage: String? = null
-    private var cachedLauncherPackage: String? = null
-    private var lastBlockerLaunchTime: Long = 0L
-    private var lastBlockerPackage: String? = null
     private var packageChangeReceiver: PackageChangeReceiver? = null
+    private var stoppedDueToNoActiveRules = false
+
+    private var sensorManager: SensorManager? = null
+    private var stepCounterSensor: Sensor? = null
+    private var isStepSensorRegistered = false
+
+    private val stepSensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (event?.sensor?.type != Sensor.TYPE_STEP_COUNTER || event.values.isEmpty()) return
+            val currentTotal = event.values[0]
+            if (!currentTotal.isFinite() || currentTotal < 0f) return
+            blockRepository.onStepSensorReading(currentTotal.toInt())
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         blockRepository = BlockRepository.getInstance(this)
         pomodoroRepository = PomodoroRepository.getInstance(this)
         usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
 
         initNotificationChannel()
         startForeground(NOTIFICATION_ID, createNotification())
-        resolveLauncherPackage()
-        initOverlayParams()
         registerPackageChangeReceiver()
+        registerStepSensor()
         observeAppLimits()
         startTrackingLoop()
+    }
+
+    private fun registerStepSensor() {
+        if (isStepSensorRegistered) return
+        val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val sensor = stepCounterSensor ?: return
+        if (hasPermission) {
+            isStepSensorRegistered = sensorManager?.registerListener(
+                stepSensorListener,
+                sensor,
+                SensorManager.SENSOR_DELAY_NORMAL
+            ) ?: false
+        }
+    }
+
+    private fun flushStepSensor() {
+        registerStepSensor()
+        if (isStepSensorRegistered) {
+            try {
+                sensorManager?.flush(stepSensorListener)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun unregisterStepSensor() {
+        if (isStepSensorRegistered) {
+            try {
+                sensorManager?.unregisterListener(stepSensorListener)
+            } catch (_: Exception) {}
+            isStepSensorRegistered = false
+        }
     }
 
     private fun registerPackageChangeReceiver() {
         val receiver = PackageChangeReceiver { removedPkg ->
             if (lastKnownForegroundPackage == removedPkg) {
                 lastKnownForegroundPackage = null
-            }
-            if (lastBlockerPackage == removedPkg) {
-                lastBlockerPackage = null
             }
         }
         ContextCompat.registerReceiver(
@@ -122,6 +152,7 @@ class EnforcerForegroundService : Service() {
         serviceScope.launch {
             pomodoroRepository.allAppLimits.collectLatest { limits ->
                 appLimitsFlow.value = limits
+                BlockerRestrictionEvaluator.updateLimits(limits)
             }
         }
     }
@@ -129,6 +160,11 @@ class EnforcerForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notification = createNotification()
         startForeground(NOTIFICATION_ID, notification)
+        if (intent?.action == ACTION_FLUSH_STEP_SENSOR) {
+            flushStepSensor()
+        } else {
+            registerStepSensor()
+        }
         return START_STICKY
     }
 
@@ -176,46 +212,6 @@ class EnforcerForegroundService : Service() {
             .build()
     }
 
-    private fun resolveLauncherPackage() {
-        try {
-            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val resolveInfo = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-            cachedLauncherPackage = resolveInfo?.activityInfo?.packageName
-        } catch (_: Exception) {
-            cachedLauncherPackage = null
-        }
-    }
-
-    private fun initOverlayParams() {
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-
-        @Suppress("DEPRECATION")
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            layoutType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
-            PixelFormat.TRANSLUCENT
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
-
-        com.example.util.DisplayRefreshRateManager.applyToLayoutParams(params, this)
-
-        overlayParams = params
-    }
-
     private fun startTrackingLoop() {
         trackingJob?.cancel()
         trackingJob = serviceScope.launch(Dispatchers.IO) {
@@ -223,21 +219,39 @@ class EnforcerForegroundService : Service() {
                 UninstalledAppCleaner.pruneUninstalledApps(this@EnforcerForegroundService)
             } catch (_: Exception) {}
             val initialLimits = appLimitsFlow.filterNotNull().first()
+            BlockerRestrictionEvaluator.updateLimits(initialLimits)
             while (isActive) {
                 try {
+                    blockRepository.checkTimeBasedResets()
                     val blocks = blockRepository.blocks.value
                     val limits = appLimitsFlow.value ?: initialLimits
+                    BlockerRestrictionEvaluator.updateLimits(limits)
+                    val hasActiveStepBlocks = blocks.any {
+                        it.isActive && it.goals.any { g -> g is Goal.Steps }
+                    }
                     val hasActiveBlocks = blocks.any {
-                        it.isActive && (it.restrictedApps.isNotEmpty() || it.goals.any { g -> g is Goal.AppTime && g.appTimePackageName.isNotBlank() })
+                        it.isActive && (
+                            it.restrictedApps.isNotEmpty() ||
+                                it.goals.any { g -> g is Goal.AppTime && g.appTimePackageName.isNotBlank() } ||
+                                it.goals.any { g -> g is Goal.Steps }
+                            )
                     }
                     val hasLimits = limits.any { it.isActive }
 
                     if (!hasActiveBlocks && !hasLimits) {
+                        stoppedDueToNoActiveRules = true
                         withContext(Dispatchers.Main) {
-                            hideOverlay()
+                            BlockerOverlayController.hideOverlay(force = true)
                             stopSelf()
                         }
                         break
+                    }
+
+                    // Re-check ACTIVITY_RECOGNITION permission if granted after service started
+                    if (hasActiveStepBlocks && !isStepSensorRegistered) {
+                        withContext(Dispatchers.Main) {
+                            registerStepSensor()
+                        }
                     }
 
                     if (hasUsageStatsPermission(this@EnforcerForegroundService)) {
@@ -286,21 +300,8 @@ class EnforcerForegroundService : Service() {
         }
         lastKnownForegroundPackage = fgPkg
 
-        // Check if user is in our app, home screen, or system ui
-        val isIgnoredApp = fgPkg == null ||
-                fgPkg == packageName ||
-                fgPkg == "android" ||
-                fgPkg == "com.android.systemui" ||
-                fgPkg == cachedLauncherPackage
-
-        if (isIgnoredApp) {
-            withContext(Dispatchers.Main) {
-                hideOverlay()
-            }
-            return
-        }
-
-        // App Time Tracking for active blocks (Baseline Subtraction)
+        // App Time Tracking for active blocks (runs BEFORE isIgnoredApp early return so switching
+        // back to Minimal Pomodoro or Home immediately commits final minutes spent in the task app).
         val startOfDay = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
@@ -314,15 +315,15 @@ class EnforcerForegroundService : Service() {
                 // First, check the strict freeze rule:
                 if (appTimeGoal.currentMinutes >= appTimeGoal.targetMinutes) {
                     if (appTimeGoal.currentMinutes > appTimeGoal.targetMinutes) {
-                        appTimeGoal.currentMinutes = appTimeGoal.targetMinutes
                         blockRepository.updateAppTimeGoalProgress(block.id, appTimeGoal.targetMinutes)
                     }
                     continue
                 }
 
                 val targetPkg = appTimeGoal.appTimePackageName
+                if (targetPkg.isBlank()) continue
                 val liveStats = cachedLiveStats ?: try {
-                    getExactUsageMap(this@EnforcerForegroundService, startOfDay, System.currentTimeMillis()).also {
+                    getExactUsageMap(this@EnforcerForegroundService, startOfDay, now).also {
                         cachedLiveStats = it
                     }
                 } catch (_: Exception) {
@@ -331,244 +332,56 @@ class EnforcerForegroundService : Service() {
 
                 val liveUsage = liveStats[targetPkg] ?: 0L
 
-                // Subtract the baseline to get strictly post-creation usage
+                // Subtract the baseline to get strictly post-creation usage (monotonic, never drops on glitch)
                 val blockUsageMillis = (liveUsage - appTimeGoal.baselineAppTimeMillis).coerceAtLeast(0L)
-                val newMinutes = (blockUsageMillis / 60000L).toInt().coerceAtMost(appTimeGoal.targetMinutes)
+                val calculatedMinutes = (blockUsageMillis / 60000L).toInt()
+                val newMinutes = maxOf(appTimeGoal.currentMinutes, calculatedMinutes)
+                    .coerceAtMost(appTimeGoal.targetMinutes)
 
                 if (newMinutes != appTimeGoal.currentMinutes) {
-                    appTimeGoal.currentMinutes = newMinutes
                     blockRepository.updateAppTimeGoalProgress(block.id, newMinutes)
                 }
             }
         }
 
-        // 0. Check 5-minute temporary bypass for the current foreground package
-        if (fgPkg != null && blockRepository.hasActiveTemporaryBypass(fgPkg, now)) {
-            withContext(Dispatchers.Main) {
-                hideOverlay()
-            }
-            return
-        }
-
-        // 1. Check daily App Limits first for the newly opened / active foreground app
-        val matchingLimit = limits.firstOrNull { it.packageName == fgPkg && it.isActive }
-        if (matchingLimit != null) {
-            val liveStats = cachedLiveStats ?: try {
-                getExactUsageMap(this@EnforcerForegroundService, startOfDay, now).also {
-                    cachedLiveStats = it
-                }
+        // Push fresh 1-second usage snapshot for mid-session limit checks across all window modes
+        if (cachedLiveStats == null && limits.any { it.isActive }) {
+            cachedLiveStats = try {
+                getExactUsageMap(this@EnforcerForegroundService, startOfDay, now)
             } catch (_: Exception) {
                 emptyMap()
             }
-            val todayUsage = liveStats[matchingLimit.packageName] ?: 0L
-            if (todayUsage >= matchingLimit.limitDurationMillis) {
-                withContext(Dispatchers.Main) {
-                    triggerLimitBlocker(matchingLimit)
-                }
-                return
-            }
+        }
+        cachedLiveStats?.let { snapshot ->
+            BlockerRestrictionEvaluator.updateUsageSnapshot(snapshot, now)
         }
 
-        // 2. If foreground app is the Task App, DO NOT BLOCK IT. Just let it track usage.
-        val isTaskApp = blocks.any { block ->
-            block.isActive && block.goals.any { goal ->
-                goal is Goal.AppTime && goal.appTimePackageName == fgPkg
-            }
+        // Combine all visible multi-window packages from AccessibilityService with UsageStats foreground package
+        val visiblePackages = LinkedHashSet<String>()
+        AppBlockerAccessibilityService.instance?.getVisibleApplicationPackages()?.let {
+            visiblePackages.addAll(it)
         }
-        if (isTaskApp) {
-            // DO NOT trigger overlay. Allow user to use this app freely to complete the goal.
-            withContext(Dispatchers.Main) {
-                hideOverlay()
-            }
-            return
+        if (!fgPkg.isNullOrBlank()) {
+            visiblePackages.add(fgPkg)
         }
 
-        // 3. Only trigger the black overlay if the app is explicitly inside restrictedApps
-        val matchingBlock = blocks.firstOrNull { block ->
-            if (!block.isActive) return@firstOrNull false
-
-            val isRestrictedApp = block.restrictedApps.contains(fgPkg)
-            val isComplete = isBlockComplete(block)
-            val isBypassed = isBypassed(block.id, now)
-
-            isRestrictedApp && !isComplete && !isBypassed
-        }
+        val match = BlockerRestrictionEvaluator.evaluateVisiblePackages(
+            context = this@EnforcerForegroundService,
+            visiblePackages = visiblePackages,
+            now = now
+        )
 
         withContext(Dispatchers.Main) {
-            if (matchingBlock != null && fgPkg != null) {
-                triggerFocusBlockBlocker(fgPkg, matchingBlock)
-            } else {
-                hideOverlay()
+            if (match != null) {
+                BlockerOverlayController.enforceBlock(this@EnforcerForegroundService, match)
+            } else if (!BlockerOverlayController.isWaitingForDismiss()) {
+                BlockerOverlayController.hideOverlay()
             }
         }
-    }
-
-    private fun isBlockComplete(block: Block): Boolean {
-        if (block.goals.isEmpty()) return false
-        return block.goals.all { goal ->
-            when (goal) {
-                is Goal.Steps -> goal.currentSteps >= goal.targetSteps
-                is Goal.Focus -> goal.currentMinutes >= goal.targetMinutes
-                is Goal.AppTime -> goal.currentMinutes >= goal.targetMinutes
-            }
-        }
-    }
-
-    private fun isBypassed(blockId: String, now: Long = System.currentTimeMillis()): Boolean {
-        return now <= blockRepository.getBypassTimestamp(blockId)
-    }
-
-    private fun triggerLimitBlocker(limit: AppLimitEntity) {
-        launchBlockerWithMaxKill(
-            restrictedPackageName = limit.packageName,
-            appName = limit.appName,
-            quoteText = AppBlockerActivity.DEFAULT_LIMIT_QUOTE,
-            subtitleText = "${limit.appName} • Daily limit reached",
-            fallbackBlockName = limit.appName,
-            fallbackQuoteText = AppBlockerActivity.DEFAULT_LIMIT_QUOTE
-        )
-    }
-
-    private fun triggerFocusBlockBlocker(restrictedPackageName: String, block: Block) {
-        launchBlockerWithMaxKill(
-            restrictedPackageName = restrictedPackageName,
-            appName = block.name,
-            quoteText = DEFAULT_QUOTE_TEXT,
-            subtitleText = block.name,
-            fallbackBlockName = block.name,
-            fallbackQuoteText = DEFAULT_QUOTE_TEXT
-        )
-    }
-
-    private fun launchBlockerWithMaxKill(
-        restrictedPackageName: String,
-        appName: String,
-        quoteText: String,
-        subtitleText: String,
-        fallbackBlockName: String,
-        fallbackQuoteText: String
-    ) {
-        val now = System.currentTimeMillis()
-        if (now - lastBlockerLaunchTime < 1500L && lastBlockerPackage == restrictedPackageName) {
-            return
-        }
-        hideOverlay()
-
-        // Step 1: Fire Home screen intent to push the restricted app to the background
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        try {
-            startActivity(homeIntent)
-        } catch (_: Exception) {}
-
-        // Step 2: Kill its background processes to clear it from active RAM
-        try {
-            val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.killBackgroundProcesses(restrictedPackageName)
-        } catch (_: Exception) {}
-
-        // Step 3: Launch Blocker Activity with slide-up animation
-        val blockerIntent = Intent(this, AppBlockerActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-            putExtra(AppBlockerActivity.EXTRA_APP_NAME, appName)
-            putExtra(AppBlockerActivity.EXTRA_PACKAGE_NAME, restrictedPackageName)
-            putExtra(AppBlockerActivity.EXTRA_QUOTE_TEXT, quoteText)
-            putExtra(AppBlockerActivity.EXTRA_SUBTITLE_TEXT, subtitleText)
-        }
-        val options = ActivityOptions.makeCustomAnimation(
-            this,
-            R.anim.slide_in_bottom,
-            android.R.anim.fade_out
-        )
-        try {
-            startActivity(blockerIntent, options.toBundle())
-            lastBlockerLaunchTime = now
-            lastBlockerPackage = restrictedPackageName
-        } catch (_: Exception) {
-            showOverlay(fallbackBlockName, fallbackQuoteText)
-        }
-    }
-
-    private fun showOverlay(blockName: String, quoteText: String = DEFAULT_QUOTE_TEXT) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            return
-        }
-
-        if (overlayRootView == null) {
-            overlayRootView = EnforcerOverlayView(this) {
-                dismissToHomeScreen()
-            }
-        }
-
-        overlayRootView?.setQuoteText(quoteText)
-        overlayRootView?.setBlockName(blockName)
-
-        val overlayView = overlayRootView
-        if (overlayView != null) {
-            @Suppress("DEPRECATION")
-            overlayView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            )
-        }
-
-        val isAttached = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && overlayRootView?.isAttachedToWindow == true
-        if (!isOverlayShowing && !isAttached) {
-            try {
-                if (overlayParams == null) {
-                    initOverlayParams()
-                }
-                val view = overlayRootView
-                windowManager.addView(view, overlayParams)
-                isOverlayShowing = true
-                view?.post {
-                    val slideOffset = view.height.takeIf { it > 0 }?.toFloat()
-                        ?: resources.displayMetrics.heightPixels.toFloat()
-                    view.translationY = slideOffset
-                    view.animate()
-                        .translationY(0f)
-                        .setDuration(350L)
-                        .setInterpolator(DecelerateInterpolator())
-                        .start()
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
-    private fun hideOverlay() {
-        val view = overlayRootView
-        if (view != null) {
-            try {
-                view.animate().cancel()
-                view.translationY = 0f
-                if (isOverlayShowing || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && view.isAttachedToWindow)) {
-                    windowManager.removeView(view)
-                }
-            } catch (_: Exception) {}
-            isOverlayShowing = false
-        }
-    }
-
-    private fun dismissToHomeScreen() {
-        hideOverlay()
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        try {
-            startActivity(homeIntent)
-        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
+        unregisterStepSensor()
         packageChangeReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -577,8 +390,9 @@ class EnforcerForegroundService : Service() {
         packageChangeReceiver = null
         trackingJob?.cancel()
         serviceScope.cancel()
-        hideOverlay()
-        overlayRootView = null
+        if (stoppedDueToNoActiveRules) {
+            BlockerOverlayController.hideOverlay(force = true)
+        }
         super.onDestroy()
     }
 
@@ -587,10 +401,21 @@ class EnforcerForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "enforcer_foreground_channel"
         private const val NOTIFICATION_ID = 2002
-        private const val DEFAULT_QUOTE_TEXT = "\"Finish what you started!\""
+        private const val ACTION_FLUSH_STEP_SENSOR = "com.example.action.FLUSH_STEP_SENSOR"
 
         fun start(context: Context) {
             val intent = Intent(context, EnforcerForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun flushStepSensor(context: Context) {
+            val intent = Intent(context, EnforcerForegroundService::class.java).apply {
+                action = ACTION_FLUSH_STEP_SENSOR
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -602,141 +427,5 @@ class EnforcerForegroundService : Service() {
             val intent = Intent(context, EnforcerForegroundService::class.java)
             context.stopService(intent)
         }
-    }
-}
-
-/**
- * Pure pitch black system overlay view featuring:
- * 1. The Quote: "\"Finish what you started!\"" in serif italic, white (#FFFFFF), 28sp, centered, vertically elongated.
- * 2. The Task Head (Block Name): 16dp below the quote in subtle grey (#8E8E93), 14sp, clean sans-serif.
- * Dismisses immediately to Android Home on click, tap, or back key.
- */
-@SuppressLint("ViewConstructor")
-private class EnforcerOverlayView(
-    context: Context,
-    private val onDismissToHome: () -> Unit
-) : FrameLayout(context) {
-
-    private val quoteTextView: TextView
-    private val taskHeadTextView: TextView
-
-    init {
-        setBackgroundColor(Color.BLACK)
-        isClickable = true
-        isFocusable = true
-        isFocusableInTouchMode = true
-
-        @Suppress("DEPRECATION")
-        systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            or View.SYSTEM_UI_FLAG_FULLSCREEN
-            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        )
-
-        val density = context.resources.displayMetrics.density
-
-        val container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutParams = LayoutParams(
-                LayoutParams.MATCH_PARENT,
-                LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            ).apply {
-                val horizontalPadding = (32 * density).toInt()
-                setPadding(horizontalPadding, 0, horizontalPadding, 0)
-            }
-        }
-
-        // 1. The Hero Quote
-        quoteTextView = TextView(context).apply {
-            text = "\"Finish what you started!\""
-            setTextColor(Color.WHITE)
-            textSize = 28f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
-            gravity = Gravity.CENTER
-            scaleX = 0.95f
-            scaleY = 1.18f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        }
-
-        // 2. The Task Head (Block Name) - 16.dp below quote
-        taskHeadTextView = TextView(context).apply {
-            setTextColor(Color.parseColor("#8E8E93"))
-            textSize = 14f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = (16 * density).toInt()
-            }
-        }
-
-        container.addView(quoteTextView)
-        container.addView(taskHeadTextView)
-        addView(container)
-
-        setOnClickListener {
-            onDismissToHome()
-        }
-        container.setOnClickListener {
-            onDismissToHome()
-        }
-        quoteTextView.setOnClickListener {
-            onDismissToHome()
-        }
-        taskHeadTextView.setOnClickListener {
-            onDismissToHome()
-        }
-    }
-
-    fun setQuoteText(quote: String) {
-        quoteTextView.text = quote
-    }
-
-    fun setBlockName(name: String) {
-        taskHeadTextView.text = name
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_UP) {
-            onDismissToHome()
-            return true
-        }
-        return true
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) {
-            @Suppress("DEPRECATION")
-            systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            )
-        }
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-            onDismissToHome()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 }

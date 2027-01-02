@@ -7,15 +7,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.graphics.ColorUtils
 import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.GoalDateUtils
@@ -30,7 +25,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Crash-proof Goal Heatmap Home Screen Widget strictly supporting 2x2, 3x2, and 4x2 layouts.
- * Flat ultra-matte surface (no glow/shine), edge-to-edge heatmap fill, zero RemoteViews tint calls.
+ * Dark matte-glass card aesthetic with glowing white-core dots, Binder-safe Canvas Bitmaps,
+ * and zero RemoteViews tint calls.
  */
 class GoalHeatmapWidgetProvider : AppWidgetProvider() {
 
@@ -188,6 +184,18 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
                         emptyMap()
                     }
 
+                    // Render the goal badge once per widget update and reuse across all 3 buckets
+                    val badgeBitmap = goal?.let {
+                        val opaqueColor = it.colorHex.toInt() or 0xFF000000.toInt()
+                        WidgetBitmapRenderer.renderGoalBadgeBitmap(
+                            context = context,
+                            iconKey = it.iconKey,
+                            isEmoji = it.isEmoji,
+                            goalColorInt = opaqueColor,
+                            sizeDp = 32f
+                        )
+                    }
+
                     val responsiveViews = WidgetSizeHelper.buildResponsiveRemoteViews(
                         currentBucket = bounds.bucket,
                         build2x2 = {
@@ -195,6 +203,7 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
                                 context = context,
                                 appWidgetId = appWidgetId,
                                 goal = goal,
+                                badgeBitmap = badgeBitmap,
                                 logsByDay = logsByDay,
                                 todayEpochDay = todayEpochDay,
                                 bucket = WidgetSizeBucket.SIZE_2X2,
@@ -207,6 +216,7 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
                                 context = context,
                                 appWidgetId = appWidgetId,
                                 goal = goal,
+                                badgeBitmap = badgeBitmap,
                                 logsByDay = logsByDay,
                                 todayEpochDay = todayEpochDay,
                                 bucket = WidgetSizeBucket.SIZE_3X2,
@@ -219,6 +229,7 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
                                 context = context,
                                 appWidgetId = appWidgetId,
                                 goal = goal,
+                                badgeBitmap = badgeBitmap,
                                 logsByDay = logsByDay,
                                 todayEpochDay = todayEpochDay,
                                 bucket = WidgetSizeBucket.SIZE_4X2,
@@ -240,6 +251,7 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
             context: Context,
             appWidgetId: Int,
             goal: GoalEntity?,
+            badgeBitmap: Bitmap?,
             logsByDay: Map<Long, String>,
             todayEpochDay: Long,
             bucket: WidgetSizeBucket,
@@ -269,123 +281,128 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
 
             val createdEpochDay = GoalDateUtils.epochDayFromTimestamp(goal.createdAt)
             val streak = GoalDateUtils.calculateStreak(createdEpochDay, todayEpochDay, logsByDay)
-            val todayStatus = logsByDay[todayEpochDay]
-            val isMissed = todayStatus == GoalLogEntity.STATUS_MISSED
-            val isCompleted = todayStatus == GoalLogEntity.STATUS_COMPLETED
+            val isCompletedToday = logsByDay[todayEpochDay] == GoalLogEntity.STATUS_COMPLETED
             val opaqueGoalColor = goal.colorHex.toInt() or 0xFF000000.toInt()
+
+            val windowStart = maxOf(createdEpochDay, todayEpochDay - 27L)
+            val eligibleDays = (todayEpochDay - windowStart + 1L).toInt().coerceAtLeast(1)
+            var completedDays = 0
+            if (windowStart <= todayEpochDay) {
+                for (day in windowStart..todayEpochDay) {
+                    val status = logsByDay[day]
+                    val counted = if (day < todayEpochDay) {
+                        status != GoalLogEntity.STATUS_MISSED
+                    } else {
+                        status == GoalLogEntity.STATUS_COMPLETED
+                    }
+                    if (counted) completedDays++
+                }
+            }
+            val consistencyPct = ((completedDays * 100f) / eligibleDays).roundToInt().coerceIn(0, 100)
 
             views.setViewVisibility(R.id.widget_goal_content, View.VISIBLE)
             views.setViewVisibility(R.id.widget_goal_empty, View.GONE)
 
+            if (badgeBitmap != null) {
+                views.setImageViewBitmap(R.id.widget_goal_badge_icon, badgeBitmap)
+            }
             views.setTextViewText(R.id.widget_goal_title, goal.name)
-            val streakText = when (bucket) {
-                WidgetSizeBucket.SIZE_2X2 -> "${streak}d"
-                WidgetSizeBucket.SIZE_3X2 -> "Streak: ${streak}d"
-                WidgetSizeBucket.SIZE_4X2 -> "Streak: $streak ${if (streak == 1) "day" else "days"}"
+
+            when (bucket) {
+                WidgetSizeBucket.SIZE_2X2 -> {
+                    views.setTextViewText(R.id.widget_goal_streak, "${streak}d streak")
+                    val weeklyDots = WidgetBitmapRenderer.renderGoalWeeklyDotsBitmap(
+                        context = context,
+                        goalColorInt = opaqueGoalColor,
+                        logsByDay = logsByDay,
+                        createdEpochDay = createdEpochDay,
+                        todayEpochDay = todayEpochDay,
+                        widthDp = (cardWidthDp - 24f).coerceIn(108f, 152f),
+                        heightDp = 36f
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_heatmap_image, weeklyDots)
+
+                    val actionPill = WidgetBitmapRenderer.renderGoalActionPillBitmap(
+                        context = context,
+                        isCompleted = isCompletedToday,
+                        goalColorInt = opaqueGoalColor,
+                        widthDp = 122f,
+                        heightDp = 28f
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_btn_complete, actionPill)
+                }
+
+                WidgetSizeBucket.SIZE_3X2 -> {
+                    views.setTextViewText(R.id.widget_goal_streak, "${streak}d streak")
+                    views.setTextViewText(R.id.widget_goal_meta, "$consistencyPct% · ${goal.category}")
+
+                    val gridW = ((cardWidthDp - 24f) * 0.57f - 10f).coerceIn(96f, 132f)
+                    val gridH = (cardHeightDp - 24f).coerceIn(88f, 120f)
+                    val fiveWeekGrid = WidgetBitmapRenderer.renderGoal5WeekGridBitmap(
+                        context = context,
+                        goalColorInt = opaqueGoalColor,
+                        logsByDay = logsByDay,
+                        createdEpochDay = createdEpochDay,
+                        todayEpochDay = todayEpochDay,
+                        widthDp = gridW,
+                        heightDp = gridH
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_heatmap_image, fiveWeekGrid)
+
+                    val actionPill = WidgetBitmapRenderer.renderGoalActionPillBitmap(
+                        context = context,
+                        isCompleted = isCompletedToday,
+                        goalColorInt = opaqueGoalColor,
+                        widthDp = 88f,
+                        heightDp = 28f
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_btn_complete, actionPill)
+                }
+
+                WidgetSizeBucket.SIZE_4X2 -> {
+                    views.setTextViewText(
+                        R.id.widget_goal_streak,
+                        "${streak}d streak · $consistencyPct% consistency"
+                    )
+                    views.setTextViewText(
+                        R.id.widget_goal_footer,
+                        "$completedDays of $eligibleDays days completed · ${goal.category}"
+                    )
+
+                    val innerW = (cardWidthDp - 26f).coerceAtLeast(120f)
+                    val innerH = (cardHeightDp - 26f - 64f).coerceAtLeast(46f)
+                    val heatmap = WidgetBitmapRenderer.renderGoalHeatmapEdgeToEdge(
+                        context = context,
+                        goalColorInt = opaqueGoalColor,
+                        logsByDay = logsByDay,
+                        createdEpochDay = createdEpochDay,
+                        todayEpochDay = todayEpochDay,
+                        innerWidthDp = innerW,
+                        innerHeightDp = innerH,
+                        gapDp = 2.2f,
+                        showMonthDividers = true,
+                        showMonthLabels = true,
+                        minWeeks = 14,
+                        maxWeeks = 20,
+                        maxPixelsBudget = 36_000
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_heatmap_image, heatmap)
+
+                    val actionPill = WidgetBitmapRenderer.renderGoalActionPillBitmap(
+                        context = context,
+                        isCompleted = isCompletedToday,
+                        goalColorInt = opaqueGoalColor,
+                        widthDp = 82f,
+                        heightDp = 28f
+                    )
+                    views.setImageViewBitmap(R.id.widget_goal_btn_complete, actionPill)
+                }
             }
-            views.setTextViewText(R.id.widget_goal_streak, streakText)
 
-            val flameColor = if (streak > 0) opaqueGoalColor else Color.parseColor("#8A8A92")
-            WidgetBitmapRenderer.renderTintedVectorIconBitmap(
-                context = context,
-                drawableResId = R.drawable.ic_widget_flame,
-                tintColorInt = flameColor,
-                sizePx = 36
-            )?.let { views.setImageViewBitmap(R.id.widget_goal_streak_icon, it) }
-
-            // Matching flat dark squircle buttons (10dp radius on 3x2/4x2; 28dp on 2x2)
-            val btnSizeDp = if (bucket == WidgetSizeBucket.SIZE_2X2) 28f else 34f
-            val cornerDp = if (bucket == WidgetSizeBucket.SIZE_2X2) 8f else 10f
-            val inactiveFill = Color.argb(0x18, 255, 255, 255)
-            val inactiveBorder = Color.argb(0x1A, 255, 255, 255)
-            val activeFill = ColorUtils.setAlphaComponent(opaqueGoalColor, (0.24f * 255f).roundToInt())
-            val activeBorder = ColorUtils.setAlphaComponent(opaqueGoalColor, (0.58f * 255f).roundToInt())
-            val inactiveIconTint = Color.parseColor("#B0B0B8")
-
-            views.setImageViewBitmap(
-                R.id.widget_goal_btn_missed_bg,
-                renderSquircleButtonBg(
-                    fillColor = if (isMissed) activeFill else inactiveFill,
-                    borderColor = if (isMissed) activeBorder else inactiveBorder,
-                    cornerRatio = cornerDp / btnSizeDp
-                )
+            views.setContentDescription(
+                R.id.widget_goal_btn_complete,
+                if (isCompletedToday) "Done today" else "Check in"
             )
-            WidgetBitmapRenderer.renderTintedVectorIconBitmap(
-                context = context,
-                drawableResId = R.drawable.ic_widget_close,
-                tintColorInt = if (isMissed) opaqueGoalColor else inactiveIconTint,
-                sizePx = 40
-            )?.let { views.setImageViewBitmap(R.id.widget_goal_btn_missed_icon, it) }
-
-            views.setImageViewBitmap(
-                R.id.widget_goal_btn_complete_bg,
-                renderSquircleButtonBg(
-                    fillColor = if (isCompleted) activeFill else inactiveFill,
-                    borderColor = if (isCompleted) activeBorder else inactiveBorder,
-                    cornerRatio = cornerDp / btnSizeDp
-                )
-            )
-            WidgetBitmapRenderer.renderTintedVectorIconBitmap(
-                context = context,
-                drawableResId = R.drawable.ic_widget_shield,
-                tintColorInt = if (isCompleted) opaqueGoalColor else inactiveIconTint,
-                sizePx = 44
-            )?.let { views.setImageViewBitmap(R.id.widget_goal_btn_complete_icon, it) }
-
-            // Edge-to-edge inner dimensions matching exact card width/height minus padding & header
-            val padDp = if (bucket == WidgetSizeBucket.SIZE_2X2) 12f else 14f
-            val headerPlusGapDp = 44f
-            val innerW = (cardWidthDp - padDp * 2f).coerceAtLeast(80f)
-            val innerH = (cardHeightDp - padDp * 2f - headerPlusGapDp).coerceAtLeast(50f)
-
-            val heatmap = when (bucket) {
-                WidgetSizeBucket.SIZE_2X2 -> WidgetBitmapRenderer.renderGoalHeatmapEdgeToEdge(
-                    context = context,
-                    goalColorInt = opaqueGoalColor,
-                    logsByDay = logsByDay,
-                    createdEpochDay = createdEpochDay,
-                    todayEpochDay = todayEpochDay,
-                    innerWidthDp = innerW,
-                    innerHeightDp = innerH,
-                    gapDp = 2.6f,
-                    showMonthDividers = false,
-                    showMonthLabels = false,
-                    minWeeks = 7,
-                    maxWeeks = 10,
-                    maxPixelsBudget = 24_000
-                )
-                WidgetSizeBucket.SIZE_3X2 -> WidgetBitmapRenderer.renderGoalHeatmapEdgeToEdge(
-                    context = context,
-                    goalColorInt = opaqueGoalColor,
-                    logsByDay = logsByDay,
-                    createdEpochDay = createdEpochDay,
-                    todayEpochDay = todayEpochDay,
-                    innerWidthDp = innerW,
-                    innerHeightDp = innerH,
-                    gapDp = 2.4f,
-                    showMonthDividers = true,
-                    showMonthLabels = false,
-                    minWeeks = 12,
-                    maxWeeks = 17,
-                    maxPixelsBudget = 36_000
-                )
-                WidgetSizeBucket.SIZE_4X2 -> WidgetBitmapRenderer.renderGoalHeatmapEdgeToEdge(
-                    context = context,
-                    goalColorInt = opaqueGoalColor,
-                    logsByDay = logsByDay,
-                    createdEpochDay = createdEpochDay,
-                    todayEpochDay = todayEpochDay,
-                    innerWidthDp = innerW,
-                    innerHeightDp = innerH,
-                    gapDp = 2.2f,
-                    showMonthDividers = true,
-                    showMonthLabels = true,
-                    minWeeks = 17,
-                    maxWeeks = 24,
-                    maxPixelsBudget = 50_000
-                )
-            }
-            views.setImageViewBitmap(R.id.widget_goal_heatmap_image, heatmap)
 
             val tabIntent = WidgetContract.createDeepLinkPendingIntent(
                 context = context,
@@ -402,22 +419,6 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_goal_header_tap, tabIntent)
             views.setOnClickPendingIntent(R.id.widget_goal_root, editIntent)
             views.setOnClickPendingIntent(R.id.widget_goal_heatmap_image, editIntent)
-
-            val missedIntent = Intent(context, GoalHeatmapWidgetProvider::class.java).apply {
-                action = WidgetContract.ACTION_GOAL_TOGGLE_STATUS
-                putExtra(WidgetContract.EXTRA_APP_WIDGET_ID, appWidgetId)
-                putExtra(WidgetContract.EXTRA_ITEM_ID, goal.id.toString())
-                putExtra(WidgetContract.EXTRA_GOAL_STATUS, GoalLogEntity.STATUS_MISSED)
-            }
-            views.setOnClickPendingIntent(
-                R.id.widget_goal_btn_missed,
-                PendingIntent.getBroadcast(
-                    context,
-                    requestCode(appWidgetId, 3),
-                    missedIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
 
             val completeIntent = Intent(context, GoalHeatmapWidgetProvider::class.java).apply {
                 action = WidgetContract.ACTION_GOAL_TOGGLE_STATUS
@@ -436,33 +437,6 @@ class GoalHeatmapWidgetProvider : AppWidgetProvider() {
             )
 
             return views
-        }
-
-        private fun renderSquircleButtonBg(
-            fillColor: Int,
-            borderColor: Int,
-            cornerRatio: Float
-        ): Bitmap {
-            val size = 64
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val r = (size * cornerRatio).coerceIn(8f, size * 0.42f)
-            val stroke = 2f
-            val half = stroke / 2f
-            val rect = RectF(half, half, size - half, size - half)
-            canvas.drawRoundRect(
-                rect, r, r,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
-            )
-            canvas.drawRoundRect(
-                rect, r, r,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = borderColor
-                    style = Paint.Style.STROKE
-                    strokeWidth = stroke
-                }
-            )
-            return bitmap
         }
     }
 }

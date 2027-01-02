@@ -3,60 +3,26 @@
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_widget_matte_glass"
+    android:background="@drawable/bg_widget_matte_glass_card"
     android:clipToOutline="true">
 
+    <!-- Zero horizontal padding so the curved glowing amber dial bleeds cleanly edge-to-edge -->
     <LinearLayout
         android:id="@+id/widget_timer_root"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp">
 
-        <!-- Top Centered Status -->
-        <TextView
-            android:id="@+id/widget_timer_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.1"
-            android:maxLines="1"
-            android:text="READY"
-            android:textColor="#8A8A92"
-            android:textSize="9.5sp" />
-
-        <!-- Middle: High-DPI circular progress ring with centered tabular countdown -->
+        <!-- 1. Top Centered Time Display -->
         <FrameLayout
             android:id="@+id/widget_timer_time_tap"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="4dp"
-            android:layout_weight="1">
-
-            <ImageView
-                android:id="@+id/widget_timer_ring"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_gravity="center"
-                android:contentDescription="@string/widget_timer_ring_desc"
-                android:scaleType="fitCenter" />
-
-            <TextView
-                android:id="@+id/widget_timer_display_paused"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:fontFamily="sans-serif-medium"
-                android:fontFeatureSettings="tnum"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="25:00"
-                android:textColor="#FFFFFF"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
 
             <Chronometer
                 android:id="@+id/widget_timer_chronometer"
@@ -69,63 +35,73 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:textColor="#FFFFFF"
-                android:textSize="20sp"
-                android:textStyle="bold"
+                android:textSize="22dp"
                 android:visibility="gone" />
-        </FrameLayout>
-
-        <!-- Bottom Row: 28dp Reset | 42x28dp White Play/Pause Pill | 28dp +5 -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <FrameLayout
-                android:id="@+id/widget_timer_btn_reset"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="@drawable/bg_widget_circle_frosted"
-                android:contentDescription="@string/widget_timer_reset">
-
-                <ImageView
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:layout_gravity="center"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_widget_reset" />
-            </FrameLayout>
-
-            <FrameLayout
-                android:id="@+id/widget_timer_btn_toggle"
-                android:layout_width="42dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_widget_toggle_on"
-                android:contentDescription="@string/widget_timer_start_pause">
-
-                <ImageView
-                    android:id="@+id/widget_timer_btn_toggle_icon"
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
-                    android:layout_gravity="center"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_widget_play" />
-            </FrameLayout>
 
             <TextView
-                android:id="@+id/widget_timer_btn_plus5"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="@drawable/bg_widget_circle_frosted"
+                android:id="@+id/widget_timer_display_paused"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
                 android:fontFamily="sans-serif-medium"
                 android:fontFeatureSettings="tnum"
-                android:gravity="center"
                 android:includeFontPadding="false"
-                android:text="+5"
-                android:textColor="#D0D0D8"
-                android:textSize="10sp" />
-        </LinearLayout>
+                android:maxLines="1"
+                android:text="25:00"
+                android:textColor="#FFFFFF"
+                android:textSize="22dp" />
+        </FrameLayout>
+
+        <!-- 2. Middle Rotating Curved Dial + 3-Zone Touch Overlay (-5m | Edit | +5m) -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="2dp"
+            android:layout_weight="1">
+
+            <ImageView
+                android:id="@+id/widget_timer_curved_dial"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center"
+                android:contentDescription="@string/widget_timer_ring_desc"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/widget_timer_btn_minus5"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="Decrease 5 minutes" />
+
+                <FrameLayout
+                    android:id="@+id/widget_timer_dial_center_tap"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="Edit timer duration" />
+
+                <FrameLayout
+                    android:id="@+id/widget_timer_btn_plus5"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:contentDescription="Increase 5 minutes" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 3. Bottom Single Circular Play/Pause Button (Bitmap) -->
+        <ImageView
+            android:id="@+id/widget_timer_btn_toggle"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginTop="2dp"
+            android:contentDescription="@string/widget_timer_start_pause"
+            android:scaleType="fitCenter" />
     </LinearLayout>
 </FrameLayout>
